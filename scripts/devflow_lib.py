@@ -353,13 +353,17 @@ def main_context(run_dir=None):
 
 
 # 승인 원문의 출처 대조(기록 점검 R6). `task_set.py --record`가 적는 때에 이 세션 기록에서 사람이 한 말을 찾아 task 폴더에 남긴다.
-# 관문이 아니다: 못 찾아도 전이는 받고, 줄이 기록 점검에 드러난다. 세션 기록을 못 읽으면 걸지 않는다(못 봄).
+# 적는 전이는 막지 않는다: 못 찾아도 받고, 줄이 기록 점검에 드러난다(열린 task의 걸림은 다른 기록 점검처럼 그 task의 다음 화면
+# 「정해 주실 것」에 올라, 확인 전에는 알림으로 지나가지 않는다). 세션 기록을 못 읽으면 걸지 않는다(못 봄).
 ORIGIN_FILE = "answer-origin.md"
 ORIGIN_HEAD = "# 승인 원문 대조\n\n`task_set.py --record`가 적는 때에 이 세션 기록의 사용자 메시지에서 원문을 찾은 결과다. 손으로 고치지 않는다.\n\n"
 ORIGIN_FOUND, ORIGIN_BEFORE, ORIGIN_MISSING, ORIGIN_UNREAD = "있음", "물은 때 앞에만 있음", "없음", "못 봄"
 ORIGIN_SLACK = 120   # 물은 때(approval_requested)와 세션 기록 시각의 어긋남을 이만큼 봐 준다(초)
 ASK_TOOL = "AskUserQuestion"
-NOT_TYPED = ("<task-notification", "<local-command")   # 사람이 친 글이 아닌데 표지(isMeta)가 없는 줄의 머리
+NOT_TYPED = ("<task-notification", "<local-command", "<agent-message")   # 사람이 친 글이 아닌데 표지(isMeta)가 없는 줄의 머리
+ASK_ANSWER = re.compile(r'="((?:[^"\\]|\\.)*)"')   # AskUserQuestion 결과 글의 `"질문"="답"`에서 답(질문은 메인이 쓴 글이다)
+REFUSED_HEAD = "The user doesn't want to proceed with this tool use"   # 도구를 거절하며 친 말은 그 도구의 결과 글에 남는다
+REFUSED_SAID = "the user said:"
 
 
 def _block_text(content):
@@ -370,10 +374,21 @@ def _block_text(content):
     return ""
 
 
+def _ask_answers(d, text):
+    """AskUserQuestion 결과에서 사람이 고르거나 친 답만. 꼴을 못 읽으면 결과 글 전체(못 찾음으로 잘못 걸지 않게)."""
+    result = d.get("toolUseResult")
+    if isinstance(result, dict) and isinstance(result.get("answers"), dict) and result["answers"]:
+        return "\n".join(str(v) for v in result["answers"].values())
+    found = ASK_ANSWER.findall(text)
+    return "\n".join(found) if found else text
+
+
 def session_user_words():
     """이 세션 기록에서 사람이 한 말 ([(epoch 또는 None, 글)], 세션 ID 앞 8자) 또는 (None, 못 읽은 이유).
     사람이 한 말은 사람이 친 메시지와 AskUserQuestion의 답뿐이다. 훅·시스템이 넣은 줄(isMeta), 하위 에이전트 줄, 요약,
-    다른 도구의 결과는 아니다. 하나도 못 읽으면(기록의 꼴이 다름) 빈 목록이 아니라 못 읽은 것이다."""
+    다른 도구의 결과는 아니다. 메인이 일하는 도중에 친 메시지는 `type: user` 줄이 아니라 대기열 줄(`queue-operation`의
+    enqueue, `queued_command` 붙임)로 남으므로 그것도 읽는다(알림·다른 세션의 메시지처럼 `<`로 시작하는 것은 뺀다).
+    하나도 못 읽으면(기록의 꼴이 다름) 빈 목록이 아니라 못 읽은 것이다."""
     import glob
     import json
     sid = os.environ.get("CLAUDE_CODE_SESSION_ID")
@@ -382,17 +397,29 @@ def session_user_words():
     found = glob.glob(os.path.join(os.path.expanduser("~"), ".claude", "projects", "*", sid + ".jsonl"))
     if not found:
         return None, "세션 기록 없음({})".format(sid[:8])
-    words, asks = [], set()
+    words, asks, last = [], set(), None
     try:
         with open(found[0], "rb") as fh:
             for raw in fh:
-                if b'"user"' not in raw and ASK_TOOL.encode() not in raw:
-                    continue
                 try:
                     d = json.loads(raw.decode("utf-8"))
                 except ValueError:
                     continue
-                if not isinstance(d, dict) or not isinstance(d.get("message"), dict):
+                if not isinstance(d, dict):
+                    continue
+                last = _iso_epoch(d.get("timestamp")) or last
+                queued = None
+                if d.get("type") == "queue-operation" and d.get("operation") == "enqueue":
+                    queued = d.get("content")
+                elif d.get("type") == "attachment" and isinstance(d.get("attachment"), dict) \
+                        and d["attachment"].get("type") == "queued_command":
+                    queued = d["attachment"].get("prompt")
+                if queued is not None:
+                    text = _block_text(queued)
+                    if text.strip() and not text.lstrip().startswith("<"):
+                        words.append((_iso_epoch(d.get("timestamp")), text))
+                    continue
+                if not isinstance(d.get("message"), dict):
                     continue
                 content = d["message"].get("content")
                 if d.get("type") == "assistant":
@@ -404,10 +431,18 @@ def session_user_words():
                 when = _iso_epoch(d.get("timestamp"))
                 if isinstance(content, list):
                     for b in content:
-                        if isinstance(b, dict) and b.get("type") == "tool_result" and b.get("tool_use_id") in asks:
-                            words.append((when, _block_text(b.get("content"))))
+                        if not isinstance(b, dict) or b.get("type") != "tool_result":
+                            continue
+                        said = _block_text(b.get("content"))
+                        if b.get("tool_use_id") in asks:
+                            words.append((when, _ask_answers(d, said)))
+                        elif said.lstrip().startswith(REFUSED_HEAD) and REFUSED_SAID in said:
+                            words.append((when, said.split(REFUSED_SAID, 1)[1]))
                 if d.get("isMeta") or d.get("isCompactSummary"):
                     continue
+                origin = d.get("origin")
+                if isinstance(origin, dict) and origin.get("kind") not in (None, "human"):
+                    continue   # 기록이 출처를 적었고 사람이 아니다(알림, 다른 세션, 예약된 일)
                 text = _block_text(content)
                 if text.strip() and not text.lstrip().startswith(NOT_TYPED):
                     words.append((when, text))
@@ -415,6 +450,10 @@ def session_user_words():
         return None, "세션 기록을 읽지 못함({})".format(e.__class__.__name__)
     if not words:
         return None, "세션 기록에 사용자 메시지 없음({})".format(sid[:8])
+    import time
+    if last is not None and time.time() - last > CTX_STALE_SEC:
+        # 적는 턴의 기록은 방금 것이다. 마지막 줄이 오래됐으면 지금 세션의 기록이 아니다(`/clear` 뒤의 옛 세션 ID)
+        return None, "마지막 기록이 {}분 전({})".format(int((time.time() - last) // 60), sid[:8])
     return words, sid[:8]
 
 
@@ -2046,7 +2085,8 @@ def record_check(t):
                 continue
             keep.append((code, msg + "(점검 확인 뒤 또 바뀜)", text_diff(read_text(ack_crit), t["_sections"].get("판정 기준", ""))))
             continue
-        if code in acked and not (changed and changed > acked[code] + MTIME_SLACK):
+        # R6의 시각은 파일 시각이 아니라 기록 줄의 시각이라 허용 폭을 두지 않는다(확인 뒤에 적은 줄은 바로 다시 걸린다)
+        if code in acked and not (changed and changed > acked[code] + (0 if code == "R6" else MTIME_SLACK)):
             continue
         keep.append((code, msg, sub))
     return keep

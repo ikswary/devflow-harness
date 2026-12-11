@@ -44,8 +44,10 @@ def tool_answer(tool_id, text, when=NOW - 60):
 
 @pytest.fixture
 def session(monkeypatch, tmp_path):
-    def make(*entries):
+    def make(*entries, fresh=True):
         home = tmp_path / "home"
+        if fresh:   # 적는 턴의 기록은 방금 것이다(메인이 스크립트를 부른 줄)
+            entries += ({"type": "assistant", "timestamp": iso(time.time()), "message": {"role": "assistant", "content": []}},)
         write(home / ".claude" / "projects" / "D--sample" / (SID + ".jsonl"), "".join(json.dumps(e, ensure_ascii=False) + "\n" for e in entries))
         monkeypatch.setenv("HOME", str(home))
         monkeypatch.setenv("USERPROFILE", str(home))
@@ -172,3 +174,83 @@ def test_later_unfound_answer_is_flagged_again_after_an_ack(waiting, session):
     approve(waiting)
     found = r6(waiting)
     assert len(found) == 1 and "`승인` 줄" in found[0], found
+
+
+# ---------------------------------------------------------------- 일하는 도중에 친 말(대기열로 들어온 메시지)
+
+def queued(text, when=NOW - 60, mode="prompt"):
+    """메인이 일하는 도중에 들어온 메시지: `type: user` 줄이 아니라 `queued_command` 붙임으로 남는다."""
+    return {"type": "attachment", "timestamp": iso(when),
+            "attachment": {"type": "queued_command", "prompt": text, "commandMode": mode, "timestamp": iso(when)}}
+
+
+def enqueued(text, when=NOW - 60):
+    return {"type": "queue-operation", "operation": "enqueue", "timestamp": iso(when), "content": text}
+
+
+def test_message_typed_while_the_main_was_working_counts(waiting, session):
+    """결함: 일하는 도중에 친 답은 `type: user` 줄로 남지 않아, 사람이 한 말인데도 R6이 `없음`으로 걸렸다."""
+    session(typed("설계 보여줘", when=ASKED - 900), queued("네 그대로 진행해 주세요"))
+    approve(waiting)
+    assert r6(waiting) == [] and "| 승인 | 있음 |" in origin(waiting)
+
+
+def test_enqueued_message_counts(waiting, session):
+    session(typed("설계 보여줘", when=ASKED - 900), enqueued("네 그대로 진행해 주세요\n"))
+    approve(waiting)
+    assert r6(waiting) == []
+
+
+def test_queued_notifications_are_not_a_persons_words(waiting, session):
+    text = "네 그대로 진행해 주세요"
+    session(typed("다른 이야기"), queued("<task-notification>\n" + text, mode="task-notification"),
+            enqueued("<task-notification>\n" + text), enqueued('<agent-message from="a1">\n' + text),
+            {"type": "queue-operation", "operation": "dequeue", "timestamp": iso(NOW - 50)})
+    approve(waiting)
+    assert len(r6(waiting)) == 1
+
+
+# ---------------------------------------------------------------- 독립 검토가 찾은 것
+
+def test_question_text_of_the_ask_tool_is_not_the_persons_words(waiting, session):
+    """결함: AskUserQuestion 결과를 통째로 사람의 말로 세어, 메인이 쓴 질문 글을 원문으로 적어도 `있음`이었다."""
+    session(typed("설계 보여줘", when=ASKED - 900), asked_tool("toolu_ask"),
+            tool_answer("toolu_ask", 'User has answered your questions: "이대로 운영에 배포해도 될까요?"="아니요, 다시 볼게요". You can now continue.'))
+    approve(waiting, text="이대로 운영에 배포해도 될까요")
+    assert len(r6(waiting)) == 1
+    approve(waiting, text="아니요, 다시 볼게요", point="고침", decision="다시 봄", status=None)
+    assert len(r6(waiting)) == 1, "답은 사람의 말이다"
+
+
+def test_rows_marked_as_not_from_a_person_do_not_count(waiting, session):
+    """세션 기록이 줄의 출처(origin.kind)를 적으면 사람(human)이 아닌 줄은 세지 않는다. 출처가 없는 줄은 전처럼 센다."""
+    text = "네 그대로 진행해 주세요"
+    session(typed("다른 이야기", origin={"kind": "human"}), typed(text, origin={"kind": "scheduled-task"}), typed(text, origin={"kind": "peer"}))
+    approve(waiting)
+    assert len(r6(waiting)) == 1
+
+
+def test_words_typed_when_refusing_a_tool_count(waiting, session):
+    said = "The user doesn't want to proceed with this tool use. The tool use was rejected. To tell you how to proceed, the user said:\n네 그대로 진행해 주세요"
+    session(typed("설계 보여줘", when=ASKED - 900), asked_tool("toolu_bash", name="Bash"), tool_answer("toolu_bash", said))
+    approve(waiting)
+    assert r6(waiting) == []
+
+
+def test_stale_session_log_is_unreadable_not_missing(waiting, session):
+    """`/clear` 뒤 옛 세션 기록을 읽으면 지금 한 말이 거기 없다. 마지막 줄이 오래된 기록은 없음이 아니라 못 봄이다."""
+    session(typed("설계 보여줘", when=NOW - 3 * 3600), typed("다른 이야기", when=NOW - 2 * 3600), fresh=False)
+    approve(waiting)
+    assert r6(waiting) == [] and "| 승인 | 못 봄(" in origin(waiting)
+
+
+def test_unfound_answer_right_after_an_ack_is_still_flagged(waiting, session):
+    """결함: 확인 뒤 60초 안에 적은 못 찾은 원문은 R6에 안 보였다(파일 시각의 허용 폭을 기록 시각에 썼음)."""
+    session(typed("다른 이야기"))
+    approve(waiting, point="전제", decision="전1 됨", text="키 받았어요", status=None)
+    run_script("task_set", waiting.path, "T001", "--record", "점검 확인|R6|맞아")
+    for name in ("task.md", lib.ORIGIN_FILE):   # 그 답과 확인은 5초 전의 일이다
+        backdate(waiting.task_dir("T001") / name, time.time() - 5)
+    assert r6(waiting) == []
+    approve(waiting)
+    assert len(r6(waiting)) == 1
