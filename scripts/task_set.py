@@ -37,6 +37,9 @@
   --record "지점|결정|원문"  「승인 기록」에 `- {시각} | 지점 | 결정 | 원문: "…"`. 지점이 `알림`이고 원문이 비면
                      `원문: (알림, 답 없음)`. `점검 확인|{코드}|원문`은 그 기록 점검 걸림을 다시 찍지 않게 한다.
                      알림 밖 지점의 빈 원문과 승인 지점의 고침·보류 답은 종료 코드 3(고침 답은 `고침|{결정}|{원문}`).
+                     적은 원문은 이 세션 기록의 사용자 메시지(친 글, AskUserQuestion의 답)에서 찾아 task 폴더
+                     `answer-origin.md`에 남긴다. 못 찾으면 `! 원문 대조` 줄을 내고 기록 점검 R6으로 보인다(전이는 그대로
+                     받는다. 세션 기록을 못 읽으면 걸지 않는다. 알림·점검 확인·위임·재사용 답은 대조하지 않는다).
   --reuse-answer "이유"  (--record와 함께만) 1.1.0 이상으로 시작한 task의 승인 원문이 한 마디 답이 아니고, 이 task의
                      승인 요청 전에 다른 task의 승인 줄과 같으면 --record는 종료 코드 3이다. 그 답을 다시 쓰는 것이 맞을 때
                      이것을 붙이면 승인 줄 끝에 `| 재사용 답: {이유}`, 「표 밖 전이」와 journal에 한 줄(그 답으로는 얼리지 않음).
@@ -810,6 +813,10 @@ def parse_record(raw):
 EMPTY_TEXT = '원문이 비었음: --record "지점|결정|사용자 원문"'
 FIX_RECORD = '--record "고침|{결정}|{원문}"'   # references/main/approval.md 「산출물을 바꾸는 답」 행과 같은 글자
 FIX_ON_APPROVAL = "고침·보류 답은 승인 지점으로 적지 않는다: " + FIX_RECORD
+
+
+ORIGIN_WARNING = ("! 원문 대조: 적은 원문이 이 세션의 사용자 메시지에서 `{}` — 사람이 한 말 그대로 적었는지 확인한다"
+                  "(기록은 그대로 남고 기록 점검 R6으로 보인다)")
 
 
 def proceed_answer(decision):
@@ -2121,16 +2128,20 @@ def main(argv):
             message = opts.get("--message")
             # 한 메시지에 여러 task의 답이 있을 때 그 전체(설계 8.1절). 맨 끝 칸이고 record_core가 떼므로 판별의 재료가 되지 않는다
             tail = devflow_lib.RECORD_MESSAGE + " ".join(message.replace('"', "'").split()) + '"' if message else ""
+            written = record_line(rec)
             if reused:
                 why_reuse = opts["--reuse-answer"]
-                doc.append_line("승인 기록", record_line(rec) + " | 재사용 답: " + why_reuse + tail)
+                doc.append_line("승인 기록", written + " | 재사용 답: " + why_reuse + tail)
                 doc.append_line("표 밖 전이", "- {} | 재사용 답 | {} (같은 원문: {} {})".format(stamp, why_reuse, *reused),
                                 before=["승인 기록"])
                 journal(run_dir, "재사용 답", tid, "{} (같은 원문: {} {})".format(why_reuse, *reused))
             else:
                 # 1.3.0 전제 답에는 그때 전제 문장을 함께 남긴다(다시 쓴 결과의 같은 번호가 다른 전제면 답을 잇지 않는다)
                 premise_tail = devflow_lib.premise_record_tail(t, " ".join(x for x in rec[1:] if x))
-                doc.append_line("승인 기록", record_line(rec) + premise_tail + tail)
+                doc.append_line("승인 기록", written + premise_tail + tail)
+                origin = devflow_lib.note_answer_origin(t, written, t.get("approval_requested"))
+                if origin in (devflow_lib.ORIGIN_MISSING, devflow_lib.ORIGIN_BEFORE):
+                    print(ORIGIN_WARNING.format(origin))
             if place_key and str(doc.get("card_open") or "").strip() == place_key:
                 doc.set("card_open", "")
             asked_at = str(t.get("asked_at", "") or "").strip()

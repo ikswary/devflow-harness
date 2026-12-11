@@ -24,6 +24,10 @@ for _key, _value in (("GIT_AUTHOR_NAME", "dryrun"), ("GIT_AUTHOR_EMAIL", "dryrun
                      ("GIT_COMMITTER_NAME", "dryrun"), ("GIT_COMMITTER_EMAIL", "dryrun@example.invalid")):
     os.environ.setdefault(_key, _value)
 
+# 시험을 Claude Code 안에서 돌리면 그 세션의 ID가 따라 들어와, 스크립트가 시험과 무관한 실제 세션 기록을 읽는다
+# (메인 컨텍스트 줄, 승인 원문 대조). 세션 기록을 쓰는 시험은 임시 홈과 함께 직접 정한다(test_context.py, test_answer_origin.py)
+os.environ.pop("CLAUDE_CODE_SESSION_ID", None)
+
 sys.dont_write_bytecode = True   # scripts/ 아래에 __pycache__를 남기지 않는다
 sys.path.insert(0, str(SCRIPTS))
 import devflow_lib as lib  # noqa: E402  라이브러리를 모듈 이름으로 부르는 유일한 줄

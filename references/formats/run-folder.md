@@ -26,6 +26,7 @@ tasks\{id}\judge.plan.md  탐침 계획 단계의 읽기 판정 (`stage=기록` 
 tasks\{id}\screen-main.md  승인 화면의 메인용 블록(이상 신호, 확인 방법) 전문 (screen.py). screen-shown.md 사람에게 물은 화면 (--save). sheet.html 브라우저 한 장 (visual.py --sheet)
 tasks\{id}\review.md   흐름 리뷰의 접어 둔 근거: 인수 기준 표, 알림 task의 칸 모음 (screen.py). review-head.md 보인 칸 8, 9 (visual.py)
 tasks\{id}\docs-insert.md  넣을 산출물 표, docs-choice.md 같은 절 두 곳의 답 (project_docs.py --insert). wrap-review.md  실행 전체 요약 (visual.py --wrap-review). approved-cmds-실행.md 사람 답 없이 얼린 고정 꼴 (exec.py)
+tasks\{id}\answer-origin.md  승인 기록에 적은 원문을 이 세션의 사용자 메시지에서 찾은 결과. 못 찾은 줄은 기록 점검 R6 (task_set.py --record)
 tasks\{id}\places.md   코드 확인 곳과 처리 (screen.py --places, task_set.py --record). cards\{키}.shown.md 처음 낸 카드, cards\{키}.tree.md 낸 폴더 표 (screen.py --card)
 tasks\{id}\main-run.md  메인이 규칙대로 직접 한 일(직접 실행, 기계 대조, 준비된 선택지 반영) (메인)
 tasks\{id}\exec.md      밖으로 나간 명령의 기록 (exec.py). approved-cmds-{지점}.md 승인 때 얼린 명령 (exec.py)

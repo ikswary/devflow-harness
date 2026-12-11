@@ -352,6 +352,140 @@ def main_context(run_dir=None):
     return ctx, sid[:8]
 
 
+# 승인 원문의 출처 대조(기록 점검 R6). `task_set.py --record`가 적는 때에 이 세션 기록에서 사람이 한 말을 찾아 task 폴더에 남긴다.
+# 관문이 아니다: 못 찾아도 전이는 받고, 줄이 기록 점검에 드러난다. 세션 기록을 못 읽으면 걸지 않는다(못 봄).
+ORIGIN_FILE = "answer-origin.md"
+ORIGIN_HEAD = "# 승인 원문 대조\n\n`task_set.py --record`가 적는 때에 이 세션 기록의 사용자 메시지에서 원문을 찾은 결과다. 손으로 고치지 않는다.\n\n"
+ORIGIN_FOUND, ORIGIN_BEFORE, ORIGIN_MISSING, ORIGIN_UNREAD = "있음", "물은 때 앞에만 있음", "없음", "못 봄"
+ORIGIN_SLACK = 120   # 물은 때(approval_requested)와 세션 기록 시각의 어긋남을 이만큼 봐 준다(초)
+ASK_TOOL = "AskUserQuestion"
+NOT_TYPED = ("<task-notification", "<local-command")   # 사람이 친 글이 아닌데 표지(isMeta)가 없는 줄의 머리
+
+
+def _block_text(content):
+    if isinstance(content, str):
+        return content
+    if isinstance(content, list):
+        return "\n".join(str(b.get("text", "")) for b in content if isinstance(b, dict) and b.get("type") == "text")
+    return ""
+
+
+def session_user_words():
+    """이 세션 기록에서 사람이 한 말 ([(epoch 또는 None, 글)], 세션 ID 앞 8자) 또는 (None, 못 읽은 이유).
+    사람이 한 말은 사람이 친 메시지와 AskUserQuestion의 답뿐이다. 훅·시스템이 넣은 줄(isMeta), 하위 에이전트 줄, 요약,
+    다른 도구의 결과는 아니다. 하나도 못 읽으면(기록의 꼴이 다름) 빈 목록이 아니라 못 읽은 것이다."""
+    import glob
+    import json
+    sid = os.environ.get("CLAUDE_CODE_SESSION_ID")
+    if not sid:
+        return None, "세션 ID 환경 변수 없음"
+    found = glob.glob(os.path.join(os.path.expanduser("~"), ".claude", "projects", "*", sid + ".jsonl"))
+    if not found:
+        return None, "세션 기록 없음({})".format(sid[:8])
+    words, asks = [], set()
+    try:
+        with open(found[0], "rb") as fh:
+            for raw in fh:
+                if b'"user"' not in raw and ASK_TOOL.encode() not in raw:
+                    continue
+                try:
+                    d = json.loads(raw.decode("utf-8"))
+                except ValueError:
+                    continue
+                if not isinstance(d, dict) or not isinstance(d.get("message"), dict):
+                    continue
+                content = d["message"].get("content")
+                if d.get("type") == "assistant":
+                    asks.update(b.get("id") for b in content if isinstance(b, dict) and b.get("type") == "tool_use"
+                                and b.get("name") == ASK_TOOL) if isinstance(content, list) else None
+                    continue
+                if d.get("type") != "user" or d.get("isSidechain"):
+                    continue
+                when = _iso_epoch(d.get("timestamp"))
+                if isinstance(content, list):
+                    for b in content:
+                        if isinstance(b, dict) and b.get("type") == "tool_result" and b.get("tool_use_id") in asks:
+                            words.append((when, _block_text(b.get("content"))))
+                if d.get("isMeta") or d.get("isCompactSummary"):
+                    continue
+                text = _block_text(content)
+                if text.strip() and not text.lstrip().startswith(NOT_TYPED):
+                    words.append((when, text))
+    except OSError as e:
+        return None, "세션 기록을 읽지 못함({})".format(e.__class__.__name__)
+    if not words:
+        return None, "세션 기록에 사용자 메시지 없음({})".format(sid[:8])
+    return words, sid[:8]
+
+
+def _loose(text):
+    """원문 대조의 눈: 따옴표 종류와 공백 차이는 보지 않는다(`record_line`이 큰따옴표를 작은따옴표로 바꿔 적는다)."""
+    return " ".join(str(text or "").replace('"', "'").split())
+
+
+def _local_epoch(value):
+    from datetime import datetime
+    for fmt, n in (("%Y-%m-%d %H:%M:%S", 19), ("%Y-%m-%d %H:%M", 16)):
+        try:
+            return datetime.strptime(str(value or "").strip()[:n], fmt).timestamp()
+        except ValueError:
+            pass
+    return None
+
+
+def answer_origin(text, asked=None):
+    """원문이 이 세션에서 사람이 한 말에 있는가: (있음 / 물은 때 앞에만 있음 / 없음 / 못 봄, 세션 ID 앞 8자나 못 본 이유).
+    asked는 물은 때(지역 시각 글, `approval_requested`). 비었으면 때를 가리지 않는다."""
+    words, note = session_user_words()
+    if words is None:
+        return ORIGIN_UNREAD, note
+    key = _loose(text)
+    hits = [when for when, said in words if key and key in _loose(said)]
+    if not hits:
+        return ORIGIN_MISSING, note
+    since = _local_epoch(asked)
+    if since is None or any(when is None or when >= since - ORIGIN_SLACK for when in hits):
+        return ORIGIN_FOUND, note
+    return ORIGIN_BEFORE, note
+
+
+def origin_checked(line):
+    """이 승인 기록 줄의 원문을 대조하는가. 답이 없는 알림, 점검 확인(R6의 확인이 다시 R6에 걸리지 않게), 위임으로 닫는 답
+    (위임의 말은 앞 세션에서 했을 수 있다), 재사용 답(표 밖 전이로 이미 드러난다)은 대조하지 않는다."""
+    f = record_fields(record_core(line))
+    if len(f) < 4 or f[1] in ("알림", "점검 확인") or f[2].startswith("위임") or reused_answer(line):
+        return False
+    return bool((record_quote(line) or "").strip())
+
+
+def note_answer_origin(t, line, asked=None):
+    """적은 승인 기록 줄의 원문을 대조해 task 폴더 `answer-origin.md`에 한 줄 남기고 결과를 돌려준다(대조하지 않는 줄은 None)."""
+    if not is_new_task(t) or not origin_checked(line):
+        return None
+    f = record_fields(record_core(line))
+    verdict, note = answer_origin(record_quote(line), asked)
+    path = os.path.join(t["_dir"], ORIGIN_FILE)
+    body = read_text(path) if os.path.isfile(path) else ORIGIN_HEAD
+    shown = "{}({})".format(verdict, note) if verdict == ORIGIN_UNREAD else verdict
+    tail = "" if verdict == ORIGIN_UNREAD else " | 세션 {}".format(note) + (" | 물은 때 {}".format(str(asked).strip()) if verdict == ORIGIN_BEFORE else "")
+    write_text(path, body + "- {} | {} | {}{}\n".format(f[0], f[1], shown, tail))
+    return verdict
+
+
+def origin_findings(t):
+    """`answer-origin.md`에서 원문을 못 찾은 줄 [(내용, 그 줄의 시각 epoch)]."""
+    path = os.path.join(t["_dir"], ORIGIN_FILE)
+    out = []
+    for line in read_text(path).splitlines() if os.path.isfile(path) else []:
+        f = [c.strip() for c in line[2:].split("|")] if line.startswith("- ") else []
+        if len(f) < 3 or f[2] not in (ORIGIN_MISSING, ORIGIN_BEFORE):
+            continue
+        asked = next((c[len("물은 때 "):] for c in f[3:] if c.startswith("물은 때 ")), "")
+        why = "이 세션의 사용자 메시지에 없음" if f[2] == ORIGIN_MISSING else "물은 때({}) 앞의 사용자 메시지에만 있음".format(asked)
+        out.append(("승인 기록 {} `{}` 줄의 원문이 {} — 사람이 한 말 그대로인지 확인".format(f[0], f[1], why), _local_epoch(f[0]) or 0))
+    return out
+
+
 def main_context_line(run_dir=None):
     """`screen.py`와 `board.py --ready`가 맨 끝에 붙이는 한 줄. `counts:`로 시작하지 않는다(메인이 counts 줄을 읽는다).
     run_dir를 주면 그 실행의 문턱(ctx_thresholds)과 재개 시각(main_context)을 쓴다."""
@@ -1842,7 +1976,8 @@ def record_check(t):
     """기록 점검. [(코드, 내용, 하위 줄 목록)]을 돌려준다. 승인 기록에 `점검 확인 {코드}`가 있는 것은 뺀다
     (R3는 확인 시각 뒤에 그 파일이 다시 바뀌었으면 다시 걸린다).
     R1 필요한 판정 파일·판정자 줄, R2 판정 기준이 만들 때와 다름, R3 판정 뒤 바뀐 판정 파일·result.md,
-    R4 코드 task 완료인데 commit 빔, R5 승인인데 원문 없음 — 이 다섯은 새 task만. U{n} 표 밖 전이는 모든 task."""
+    R4 코드 task 완료인데 commit 빔, R5 승인인데 원문 없음, R6 적은 원문이 세션 기록의 사용자 메시지에 없음(확인 뒤에 적은 줄이
+    또 걸리면 다시 걸린다) — 이 여섯은 새 task만. U{n} 표 밖 전이는 모든 task."""
     out = []   # (코드, 내용, 하위 줄, 바뀐 시각)
     d = t["_dir"]
     status, kind = t.get("status", ""), t.get("kind", "")
@@ -1899,6 +2034,8 @@ def record_check(t):
             out.append(("R4", "코드 task가 완료인데 commit이 빔", [], 0))
         if str(t.get("approval_mode", "")).strip() == "승인" and not has_quoted_answer(t):
             out.append(("R5", "승인인데 「승인 기록」에 사용자 원문 줄이 없음", [], 0))
+        for msg, when in origin_findings(t):
+            out.append(("R6", msg, [], when))
     acked = acked_codes(t)
     ack_crit = os.path.join(d, "criteria.ack.md")   # R2를 확인할 때의 「판정 기준」(task_set.py가 남김)
     keep = []
