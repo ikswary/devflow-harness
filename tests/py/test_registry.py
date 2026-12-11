@@ -601,8 +601,9 @@ def test_7_repeats_copies_match_sources():
     assert rows, "repeats.md에 행이 없음"
     for rid, source, copy, sentence in rows:
         assert re.fullmatch(r"RP-\d{2}", rid) and sentence, rid
-        source_text = (ROOT / source.partition("#")[0]).read_text(encoding="utf-8")
-        copy_text = (ROOT / copy.partition("#")[0]).read_text(encoding="utf-8")
+        # 표의 경로는 `\\`로도 적혀 있다(agents\\…). `/` 구분인 곳에서도 열리게 맞춘다
+        source_text = (ROOT / source.partition("#")[0].replace("\\", "/")).read_text(encoding="utf-8")
+        copy_text = (ROOT / copy.partition("#")[0].replace("\\", "/")).read_text(encoding="utf-8")
         assert sentence in source_text, "{}: 원천 {}에 사본 문장이 없음".format(rid, source)
         assert "{} [{}]".format(sentence, rid) in copy_text, "{}: 사본 {}에 `{{사본 문장}} [{}]`이 없음".format(
             rid, copy, rid)

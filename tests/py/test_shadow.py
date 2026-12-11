@@ -296,7 +296,7 @@ def test_input_helper_and_four_stages_finish_then_transition_records_observation
                 for path in paths:
                     citations.append({"path": path, "sha256": sha(path, False), "location": name + "-evidence"})
             citations += [{"path": str(access), "sha256": sha(access, False), "location": "final-access"}]
-            refs = "\n".join("{}#{}".format(x["path"].lower(), x["location"]) for x in citations)
+            refs = "\n".join("{}#{}".format(os.path.normcase(x["path"]), x["location"]) for x in citations)
             write(output, "판정자: rjudge-T001 2026-10-21 12:00:00\nshadow-review-conclusion: proven\n" + refs + "\n")
             evidence_value["reviewer_conclusion"] = {"conclusion": "proven", "citations": citations}
         else:

@@ -283,14 +283,15 @@ def _text(path):
 
 
 def _revised_files(t, ext):
-    """[(정본 기준 경로, 고친 판 경로)]. 변경 task가 `revised\\`에 쓴 파일이고 그 폴더 안에 있는 것만이다."""
+    """[(정본 기준 경로, 고친 판 경로)]. 변경 task가 `revised\\`에 쓴 파일이고 그 폴더 안에 있는 것만이다. 경로는 sources처럼 `\\` 구분이다
+    (`/` 구분인 곳에서도 같은 파일이 sources의 경로와 같은 글자여야 겹침을 가린다)."""
     revised = os.path.join(t["_dir"], "revised")
     out = []
     for folder, _, names in sorted(os.walk(revised)):
         for name in sorted(names):
             path = os.path.join(folder, name)
             if name.endswith(ext) and devflow_lib.inside(revised, path):
-                out.append((os.path.relpath(path, revised), path))
+                out.append((os.path.relpath(path, revised).replace("/", "\\"), path))
     return out
 
 
@@ -300,7 +301,7 @@ def changed_documents(run_dir, t):
     if _revised_files(t, ".html") or _revised_files(t, ".md"):
         out = []
         for rel, path in _revised_files(t, ".md"):
-            canon = os.path.join(run_dir, rel)
+            canon = os.path.join(run_dir, *rel.split("\\"))
             out.append((rel, _text(canon) if os.path.isfile(canon) else None, _text(path)))
         return out
     return [(rel, None if _kind_of(rel) == DECISION else project_docs.base_text(run_dir, rel), _text(os.path.join(run_dir, *rel.split("\\"))))
@@ -312,7 +313,7 @@ def wire_pairs(run_dir, t):
     out, seen = [], set()
     for rel, path in _revised_files(t, ".html"):
         if _kind_of(rel) == WIRE:
-            canon = os.path.join(run_dir, rel)
+            canon = os.path.join(run_dir, *rel.split("\\"))
             out.append((rel, _text(canon) if os.path.isfile(canon) else None, _text(path)))
             seen.add(rel.lower())
     for kind, rel in sources(run_dir, t):
@@ -728,7 +729,7 @@ def requirement_rows(run_dir, tasks):
         if collect.task_block(t) != REQUIREMENT_BLOCK:
             continue
         for kind, rel in sources(run_dir, t, ("건드릴 파일",)):
-            name = os.path.basename(rel)
+            name = rel.rsplit("\\", 1)[-1]   # rel은 `\\` 구분이라 os.path.basename은 `/` 구분인 곳에서 자르지 못한다
             if kind == SPEC and name.lower() not in devflow_lib.SPEC_SKIP:
                 old = owner.get(name)
                 if old is None or t.get("status") == kinds.DONE or old.get("status") != kinds.DONE:
