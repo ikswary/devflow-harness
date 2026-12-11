@@ -34,6 +34,7 @@ BOUNDARY_ANSWER = "답  진행 / 진행, 단 {조건} / 결정 {n} 다시 / 멈�
 FIX_MARK, NEXT_MARK = "[하네스가 고칠 것]", "[다음 경계에서 물음]"
 REVIEW = "리뷰 자료"   # screen.REVIEW_MATERIAL과 같은 칸 이름
 TODO = "하실 일·허용 요청"
+WIREFRAME = "와이어프레임:"   # 화면 설계 「알릴 것」 첫 줄의 머리(kinds/ui-design.md 5)
 # 명령 표(7판 규칙 4.4)의 어림: 쓰는 명령, 되돌리기 어려운 명령. 사람이 줄을 보고 고치게 어림만 한다
 WRITES = re.compile(r"\b(?:deploy|publish|push|migrate|migration|apply|upload|put|create|delete|drop|rm|truncate|insert|update|"
                     r"rollback|release|merge|tag|secret|set|reset|restore|seed)\b", re.I)
@@ -247,7 +248,9 @@ def notice(b):
         tail = _short(material[0], 60)
     else:
         tail = "물을 것 없음"
-    return ["알림: [{}] {} — {}".format(place(t), t.get("title", ""), tail), _unfold(b)]
+    # 화면은 그림을 봐야 아는 일이다. 알림으로 지나가도 「알릴 것」의 와이어프레임 경로 줄은 함께 보인다(kinds/ui-design.md 5)
+    wire = [x for x in notes if x.startswith(WIREFRAME)][:1]
+    return ["알림: [{}] {} — {}".format(place(t), t.get("title", ""), tail)] + wire + [_unfold(b)]
 
 
 def _unfold(b):

@@ -572,3 +572,22 @@ def test_todo_items_do_not_count_against_the_boundary_text_budget():
     import report
     lines = [report.NO_ASK, "■ 하실 일·허용 요청 (1)", "- " + "가" * 1300, "  - 주소", "", "답  진행"]
     assert not [w for w in report.warnings(lines) if "글자 수" in w]
+
+
+# ---------------------------------------------------------------- 화면 설계의 알림은 와이어프레임 경로를 함께 보인다
+
+WIRE = "와이어프레임: file:///C:/work/run/ui/wireframes/signup.html"
+
+
+def test_ui_design_notice_carries_the_wireframe_path(run_dir):
+    """결함: 화면 설계가 알림으로 지나가면 「알릴 것」 첫 줄의 와이어프레임 경로가 펼침 뒤에 묻혀, 그림을 볼 길이 화면에 없었다."""
+    out = shown(run_dir, kind="ui-design", text=result(notify="- {}\n- 버튼 색을 규약대로".format(WIRE)))
+    human = out.split("\n\ncounts:")[0].strip().splitlines()
+    assert human[0].startswith("알림: [설계 중] 사진 저장 설계 — ")
+    assert human[1] == WIRE and human[2].startswith("펼침: ") and len(human) == 3
+
+
+def test_only_an_item_that_starts_with_the_wireframe_head_is_lifted(run_dir):
+    out = shown(run_dir, kind="ui-design", text=result(notify="- 단추 자리는 와이어프레임: 그림과 다르게 둠"))
+    human = out.split("\n\ncounts:")[0].strip().splitlines()
+    assert human[0].startswith("알림: ") and human[1].startswith("펼침: ") and len(human) == 2
