@@ -23,7 +23,8 @@
                      1.2.0부터 시작한 코드 task의 값이 있는 commit은 비우지 못한다.
   --status S         상태 전이. 아래 전이표로 검사하고 어긋나면 종료 코드 3과 이유(파일은 그대로).
                      대기→진행: started·started_version(지금 하네스 판본)·rules(규칙 판, kinds.RULES)를 채운다.
-                       기계 대조를 받는 task(implementation·fix)는 코드 폴더의 끝 커밋을 start_commit에 적는다(처음 한 번).
+                       기계 대조를 받는 task(implementation·fix)는 코드 폴더의 끝 커밋을 start_commit에 적는다(처음 한 번.
+                       폴더가 아직 없었으면 `진행`인 동안 이 task를 고치는 다음 호출에서).
                        배포 계획이면 deploy_reuse.py가 항목마다 재사용을 가른다.
                        배포 실행이면 exec.py로 부모 계획의 명령(실행승인)과 되돌리기(되돌림)를 얼린다.
                      진행→자체검증(implementation·fix): machine_check.py를 돌려 종료 코드를 `machine_check`에
@@ -2054,11 +2055,6 @@ def main(argv):
             if old == "대기" and new == "진행":
                 if not (doc.get("started") or ""):
                     doc.set("started", stamp)
-                if t.get("kind") in kinds.AUTO_DEPEND_KINDS and not (doc.get("start_commit") or ""):
-                    # 기계 대조가 시작 뒤 기록에 없는 커밋(작성자가 한 커밋)의 파일도 보게 코드 폴더의 끝을 적어 둔다
-                    head = code_head(run_dir, t)
-                    if head:
-                        doc.set("start_commit", head)
                 if not (doc.get("started_version") or ""):
                     doc.set("started_version", devflow_lib.harness_version())
                     doc.set("rules", str(kinds.RULES))
@@ -2111,6 +2107,12 @@ def main(argv):
                 doc.append_line("표 밖 전이", "- {} | {}→{} | {}".format(stamp, old, new, opts["--unlisted"]),
                                 before=["승인 기록"])
                 journal(run_dir, "표 밖 전이", tid, "{}→{}: {} (거부 이유: {})".format(old, new, opts["--unlisted"], why))
+        if new == "진행" and t.get("kind") in kinds.AUTO_DEPEND_KINDS and not (doc.get("start_commit") or ""):
+            # 기계 대조가 시작 뒤 기록에 없는 커밋(작성자가 한 커밋)의 파일도 보게 코드 폴더의 끝을 적어 둔다. 시작할 때 폴더가
+            # 아직 없었으면(새 흐름의 첫 코드 task) 폴더가 생긴 뒤 이 task를 고치는 첫 호출(running_agent 등)에서 적는다
+            head = code_head(run_dir, t)
+            if head:
+                doc.set("start_commit", head)
         for k, v in kv:
             doc.set(k, v)
             if k == "running_agent" and v and doc.get("returned_empty"):
