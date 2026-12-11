@@ -6,6 +6,9 @@
   1. 대상 밖 파일: 작업 트리의 변경 파일이 머리 파일 「건드릴 파일」에 없다.
   2. 의존성 목록·설정·마이그레이션 파일이 바뀌었다.
   3. 테스트가 지워졌거나 건너뜀 표시가 늘었다.
+머리 파일에 `start_commit`(task_set.py가 시작 때 적는 코드 폴더의 끝)이 있으면 그 뒤 기록에 없는 커밋도 조건이다(4). 커밋은 판정 뒤에
+메인이 하고 해시를 적으므로, 어느 task의 `commit`·`insert_pending`에도 없고 받아온 것도 아닌 커밋은 작성자가 한 것이다. 그 커밋의
+파일을 1~3과 보안 신호·시험 변화에 함께 넣는다(커밋하면 작업 트리가 비어 변경이 안 보이던 틈).
 
 1.2.0부터 시작한 task는 보안 신호에 걸린 제품 변경분을 `보안 신호: {파일}:{줄} | {낱말}` 줄로 함께 낸다(종료 코드는 바꾸지 않는다).
 메인이 이 줄을 읽기 판정 프롬프트에 넣는다. 값은 프로젝트 설정 「경로 목록」의 `보안 신호 경로`, `보안 신호 낱말`이고, 없으면 시작값이다.
@@ -94,6 +97,47 @@ def changed_files(code_dir):
         files.append(path)
         if "D" in status:
             deleted.append(path)
+    return files, deleted
+
+
+def _is_ancestor(code_dir, a, b):
+    return subprocess.run(["git", "-C", code_dir, "merge-base", "--is-ancestor", a, b], capture_output=True).returncode == 0
+
+
+def unrecorded_commits(code_dir, task):
+    """task 시작(`start_commit`) 뒤 이 코드 폴더에 직접 쌓인 커밋 가운데 어느 task의 `commit`·`insert_pending`에도 없는 것(오래된 것부터).
+    커밋은 메인이 판정 뒤에 하고 해시를 적으므로(code-folder.md 「커밋」), 기록에 없는 커밋은 작성자가 한 것으로 본다.
+    받아온 것은 세지 않는다: 병합 커밋과 그 병합으로 들어온 커밋, 받아오기의 출처(`pull_sources`)에서 닿는 커밋(앞감기로 받은 것).
+    시작 커밋이 없거나(이 키를 적기 전에 시작한 task) 지금 끝의 조상이 아니면 빈 목록."""
+    start = str(task.get("start_commit", "") or "").strip()
+    if not COMMIT_HASH.match(start) or not _is_ancestor(code_dir, start, "HEAD"):
+        return []
+    sources = [ref for ref in pull_sources(task)
+               if subprocess.run(["git", "-C", code_dir, "rev-parse", "-q", "--verify", ref + "^{commit}"], capture_output=True).returncode == 0]
+    shas = git(code_dir, "rev-list", "--first-parent", "--no-merges", "--reverse", start + "..HEAD", *("^" + ref for ref in sources)).split()
+    if not shas:
+        return []
+    try:
+        tasks = devflow_lib.load_tasks(devflow_lib.run_dir_of(task))
+    except (devflow_lib.Reject, OSError, UnicodeError, ValueError, KeyError):
+        tasks = {}
+    known = [str(o.get(k, "") or "").strip() for o in tasks.values() for k in ("commit", "insert_pending")]
+    known = [k for k in known if COMMIT_HASH.match(k)]
+    return [s for s in shas if not any(s.startswith(k) or k.startswith(s) for k in known)]
+
+
+def committed_files(code_dir, shas):
+    """그 커밋들이 바꾼 (파일, 지운 파일). changed_files와 같은 꼴이다."""
+    files, deleted = [], []
+    for sha in shas:
+        for line in git(code_dir, "-c", "core.quotepath=off", "show", "--name-status", "--no-renames", "--format=", sha).splitlines():
+            status, _, path = line.partition("\t")
+            path = path.strip().replace("\\", "/")
+            if not path:
+                continue
+            files.append(path)
+            if status.startswith("D"):
+                deleted.append(path)
     return files, deleted
 
 
@@ -335,10 +379,6 @@ def pull_sources(task):
     return [ref for ref in dict.fromkeys(out) if ref]
 
 
-def _is_ancestor(code_dir, a, b):
-    return subprocess.run(["git", "-C", code_dir, "merge-base", "--is-ancestor", a, b], capture_output=True).returncode == 0
-
-
 def pulled_files(code_dir, base, head, ours, theirs, sources=()):
     """받아온 쪽 그대로인 파일: 들어온 쪽이 고쳤고, 기준과 우리 쪽 끝 모두 갈림점과 같고(이쪽이 고친 적 없고), 결과가 들어온 쪽과 같다.
     셋 가운데 하나라도 아니면 이 task가 손댔을 수 있으므로 세던 대로 센다. 들어온 쪽이 출처에서 닿지 않거나(옆 가지를 자기가 병합한 것)
@@ -458,6 +498,8 @@ def record_test_changes(code_dir, task, head=None):
     if not base:
         commit = str(task.get("commit", "") or "").strip()
         base = git_strict(code_dir, "rev-parse", "--verify", commit + "^" if COMMIT_HASH.match(commit) else "HEAD").strip()
+        if not COMMIT_HASH.match(commit) and not head and unrecorded_commits(code_dir, task):
+            base = str(task.get("start_commit", "")).strip()   # 작성자가 커밋했으면 그 커밋의 시험 변화도 잰다
     rows = find_test_changes(code_dir, devflow_lib.test_change_settings(run_dir), base, head, pull_sources(task))
     text = "\n".join("- {change} | {place} | {basis}".format(**row) for row in rows) or "- 없음"
     devflow_lib.write_text(os.path.join(task["_dir"], devflow_lib.TEST_CHANGES), "{}{}\n{}\n".format(devflow_lib.TEST_BASE_HEAD, base, text))
@@ -483,6 +525,11 @@ def main(argv):
             return 3
         return 0
     files, deleted = changed_files(code_dir)
+    stray = unrecorded_commits(code_dir, task)
+    if stray:
+        more, gone = committed_files(code_dir, stray)
+        files = list(dict.fromkeys(files + more))
+        deleted = list(dict.fromkeys(deleted + gone))
     allowed = allowed_patterns(task)
 
     outside = [f for f in files if not matches(f, allowed)]
@@ -495,6 +542,8 @@ def main(argv):
         unmeasured = str(e)
     tests_deleted = [f for f in deleted if TEST_HINT.search(f)] if not new_rules else []
     diff = git(code_dir, "diff", "HEAD", "--unified=0")
+    if stray:
+        diff += "\n" + git(code_dir, "diff", str(task.get("start_commit", "")).strip(), "HEAD", "--unified=0")
     old_diff = "" if new_rules else diff
     skip_added = sum(1 for l in old_diff.splitlines() if l.startswith("+") and not l.startswith("+++") and OLD_SKIP_MARKS.search(l))
     skip_removed = sum(1 for l in old_diff.splitlines() if l.startswith("-") and not l.startswith("---") and OLD_SKIP_MARKS.search(l))
@@ -508,6 +557,9 @@ def main(argv):
     print("변경 파일 {}개 (머리 파일의 건드릴 파일 {}줄)".format(len(files), len(allowed)))
     if not allowed:
         flags.append("머리 파일에 「건드릴 파일」이 없다")
+    if stray:
+        flags.append("시작 뒤 기록에 없는 커밋 {}개({}): 커밋은 판정 뒤에 메인이 한다(references/main/code-folder.md 「커밋」). 그 커밋의 파일도 함께 대조했다".format(
+            len(stray), ", ".join(x[:7] for x in stray[:5])))
     if outside:
         flags.append("대상 밖 파일 {}개: {}".format(len(outside), ", ".join(outside[:10])))
     if config_hit:
