@@ -18,6 +18,12 @@ if not SCRIPTS.is_dir():
     # 전제가 없으면 시작할 때 이유를 말하고 실패한다(test-rules ⑥)
     pytest.exit("scripts/ 폴더가 없음: {} — 저장소 루트에 하네스 스크립트를 두고 다시 돌린다".format(SCRIPTS), returncode=4)
 
+# 시험 대상 스크립트가 직접 내는 커밋(exec.py의 병합 등)은 시험의 `-c user.name=…`을 받지 못한다. git 사용자 설정이 없는
+# 곳(CI, 새 기기)에서도 돌도록 시험 프로세스의 기본값만 둔다(이미 있는 환경 변수는 그대로 둔다)
+for _key, _value in (("GIT_AUTHOR_NAME", "dryrun"), ("GIT_AUTHOR_EMAIL", "dryrun@example.invalid"),
+                     ("GIT_COMMITTER_NAME", "dryrun"), ("GIT_COMMITTER_EMAIL", "dryrun@example.invalid")):
+    os.environ.setdefault(_key, _value)
+
 sys.dont_write_bytecode = True   # scripts/ 아래에 __pycache__를 남기지 않는다
 sys.path.insert(0, str(SCRIPTS))
 import devflow_lib as lib  # noqa: E402  라이브러리를 모듈 이름으로 부르는 유일한 줄
