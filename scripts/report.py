@@ -39,6 +39,12 @@ WIREFRAME = "와이어프레임:"   # 화면 설계 「알릴 것」 첫 줄의 
 WRITES = re.compile(r"\b(?:deploy|publish|push|migrate|migration|apply|upload|put|create|delete|drop|rm|truncate|insert|update|"
                     r"rollback|release|merge|tag|secret|set|reset|restore|seed)\b", re.I)
 HARD = re.compile(r"\b(?:drop|delete|truncate|purge|destroy)\b|\brm\s+-r|--force\b|\bforce-push\b|\breset\s+--hard\b", re.I)
+# 읽기만 하는 명령의 낱말. 쓰는 낱말도 읽는 낱말도 없는 줄은 읽기라고 하지 않고 `모름 | 확인 필요`로 낸다(모르는 것을 안전하다고 말하지 않는다)
+READS = re.compile(r"\b(?:get|list|ls|status|show|logs?|diff|describe|cat|head|tail|grep|find|echo|whoami|version|info|inspect|view|"
+                   r"plan)\b|--dry-run\b|--version\b", re.I)
+CURL = re.compile(r"^\s*curl\b")
+CURL_SENDS = re.compile(r"\s(?:-X|--request|-d|--data\S*|-F|--form\S*|-T|--upload-file|--json)\b")
+UNKNOWN_HEAD = "가리지 못한 것    {}  (쓰는 명령인지 스크립트가 가리지 못했습니다. 명령 원문을 보고 판단해 주세요)"
 TABLE_HEAD = "명령 표   (승인하실 것은 이 표의 줄입니다. 명령 원문은 맨 끝에 있습니다)"
 DEPLOYS = re.compile(r"\b(?:deploy|publish|release)\b", re.I)   # 되돌리기 명령이 되돌리는 것은 배포다(마이그레이션·데이터는 아님)
 CMD_NOTE = re.compile(r"^\s*줄\s*(\d+)\s*:\s*([^|\n]+?)(?:\s*\|\s*되돌림\s*:\s*([^\n]+))?\s*$", re.M)
@@ -208,14 +214,15 @@ def commands(run_dir, b):
     if not rows:
         return [], []
     back = devflow_lib.cmd_lines(execmod.heading_section(b["result_text"], "되돌리기")) if b.get("result_text") else []
-    table, hard = [TABLE_HEAD, " 줄 | 하는 일 | 쓰기·읽기 | 되돌릴 수 있는가"], []
+    table, hard, unknown = [TABLE_HEAD, " 줄 | 하는 일 | 쓰기·읽기 | 되돌릴 수 있는가"], [], []
     described = {}   # 작성자가 「정해 주실 것」 하위 줄에 쓴 `줄 n: {하는 일} | 되돌림: {…}`
     for m in CMD_NOTE.finditer(b["screen"].get("정해 주실 것", "")):
         described[int(m.group(1))] = (m.group(2).strip(), (m.group(3) or "").strip() or None)
     for n, (line, _) in enumerate(rows, 1):
         if line in back:
             continue
-        writes = bool(WRITES.search(line))
+        writes = bool(WRITES.search(line) or HARD.search(line))
+        reads = not writes and bool(READS.search(line) or (CURL.match(line) and not CURL_SENDS.search(line)))
         what, said = described.get(n, (None, None))
         if said:
             undo = said
@@ -223,13 +230,19 @@ def commands(run_dir, b):
             undo = "어려움"
         elif writes:
             undo = "되돌리기 명령 있음" if back and DEPLOYS.search(line) else "확인 필요"
-        else:
+        elif reads:
             undo = "읽기만"
+        else:
+            undo = "확인 필요"
         if HARD.search(line) or undo.startswith(("어려움", "안 됨", "불가")):
             hard.append("{}번 줄({})".format(n, _short(what or line, 30)))
-        table.append(" {} | {} | {} | {}".format(n, _short(what or line, 44), "쓰기" if writes else "읽기", undo))
+        if not writes and not reads:
+            unknown.append("{}번 줄({})".format(n, _short(what or line, 30)))
+        table.append(" {} | {} | {} | {}".format(n, _short(what or line, 44), "쓰기" if writes else "읽기" if reads else "모름", undo))
     head = ["되돌릴 수 없는 것  {}".format(", ".join(hard) if hard else "없음"),
             "되돌리는 방법      {}".format("되돌리기 명령 {}줄(명령 원문 끝)".format(len(back)) if back else "적힌 되돌리기 명령 없음")]
+    if unknown:
+        head.append(UNKNOWN_HEAD.format(", ".join(unknown)))
     raw = ["■ 명령 원문"] + ["{}. {}".format(n, line) for n, (line, _) in enumerate(rows, 1)]
     return head + table, raw
 

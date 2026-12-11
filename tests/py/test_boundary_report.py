@@ -591,3 +591,39 @@ def test_only_an_item_that_starts_with_the_wireframe_head_is_lifted(run_dir):
     out = shown(run_dir, kind="ui-design", text=result(notify="- 단추 자리는 와이어프레임: 그림과 다르게 둠"))
     human = out.split("\n\ncounts:")[0].strip().splitlines()
     assert human[0].startswith("알림: ") and human[1].startswith("펼침: ") and len(human) == 2
+
+
+# ---------------------------------------------------------------- 명령 표: 가리지 못한 줄은 읽기만이라고 하지 않는다
+
+def plan_with(*cmds):
+    block = "\n".join("  " + c for c in cmds)
+    return PLAN.replace('  npx wrangler deploy --env dev\n  npx wrangler d1 execute app --command "DROP TABLE old_photos"', block)
+
+
+def table_rows(out):
+    return [l for l in out.split("\n\ncounts:")[0].splitlines() if l[:2].strip().isdigit() and " | " in l]
+
+
+def test_unknown_command_is_not_called_read_only(run_dir):
+    """결함: 쓰는 낱말 목록에 없는 명령(`helm upgrade` 등)이 `읽기 | 읽기만`으로 나와, 표만 본 사람이 쓰는 명령을 읽기로 알고 승인했다."""
+    out = shown(run_dir, kind="deploy-plan", text=plan_with("helm upgrade web ./chart -n prod", "kubectl get pods -n prod",
+                                                             "curl -s https://example.invalid/health",
+                                                             "curl -X POST https://example.invalid/hook", "npx wrangler deploy --env dev"))
+    rows = table_rows(out)
+    assert rows[0] == " 1 | helm upgrade web ./chart -n prod | 모름 | 확인 필요"
+    assert rows[1] == " 2 | kubectl get pods -n prod | 읽기 | 읽기만"
+    assert rows[2] == " 3 | curl -s https://example.invalid/health | 읽기 | 읽기만"
+    assert rows[3] == " 4 | curl -X POST https://example.invalid/hook | 모름 | 확인 필요"
+    assert rows[4] == " 5 | npx wrangler deploy --env dev | 쓰기 | 되돌리기 명령 있음"   # 대조: 아는 쓰는 낱말은 그대로
+    lines = out.splitlines()
+    assert any(l.startswith("가리지 못한 것    1번 줄(helm upgrade web") and ", 4번 줄(curl -X POST" in l for l in lines)
+
+
+def test_no_unknown_line_when_every_command_is_known(run_dir):
+    out = shown(run_dir, kind="deploy-plan", text=PLAN)
+    assert "가리지 못한 것" not in out and "모름" not in "\n".join(table_rows(out))
+
+
+def test_hard_command_without_a_write_word_is_a_write(run_dir):
+    out = shown(run_dir, kind="deploy-plan", text=plan_with("git checkout main --force"))
+    assert table_rows(out)[0] == " 1 | git checkout main --force | 쓰기 | 어려움"
