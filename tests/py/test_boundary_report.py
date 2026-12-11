@@ -15,9 +15,9 @@ from conftest import run_script
 V130 = {"started_version": "1.3.0", "rules": "2"}
 
 
-def result(decide="- 없음", notify="- 없음", unverified="- 없음"):
-    return ("# 결과\n\n## 승인 화면\n### 전제\n- 없음\n### 정해 주실 것\n{}\n### 하실 일·허용 요청\n- 없음\n### 알릴 것\n{}\n"
-            "### 정한 것\n- 없음\n### 확인 안 된 것\n{}\n### 건수만\n- 없음\n").format(decide, notify, unverified)
+def result(decide="- 없음", notify="- 없음", unverified="- 없음", todo="- 없음"):
+    return ("# 결과\n\n## 승인 화면\n### 전제\n- 없음\n### 정해 주실 것\n{}\n### 하실 일·허용 요청\n{}\n### 알릴 것\n{}\n"
+            "### 정한 것\n- 없음\n### 확인 안 된 것\n{}\n### 건수만\n- 없음\n").format(decide, todo, notify, unverified)
 
 
 def judged(run_dir, points="- 없음"):
@@ -526,3 +526,49 @@ def test_committed_code_task_instant_question_shows_commit_lines(run_dir):
 def test_uncommitted_code_task_instant_question_has_no_commit_lines(run_dir):
     lines = committed_instant(run_dir, "")
     assert not [l for l in lines if l.startswith((screen.COMMITTED_HINT.split("{}")[0], screen.COMMITTED_ON.split("{}")[0]))]
+
+
+# ---------------------------------------------------------------- 「하실 일·허용 요청」은 1.3.0 화면에도 글로 보인다
+
+TODO = ("- 실행된 화면을 열어 가입 단추가 눌리는지 보고 승인 [성질: 없음]\n  - 주소: http://localhost:3000/signup\n"
+        "- 결제 콘솔에서 시험 키를 받아 넣기 [성질: 밖]\n")
+
+
+@pytest.mark.parametrize("kind,block", [("design", "설계"), ("flow-verify", "검증"), ("implementation", "구현")])
+def test_todo_items_are_shown_on_new_screens(run_dir, kind, block):
+    """결함: 1.3.0 화면이 「하실 일·허용 요청」을 건수(n_todo)로만 세고 글은 싣지 않아, 사람이 할 일을 보지 못한 채 승인했다."""
+    run_dir.task("T001", "가입 화면", kind=kind, block=block, status="승인대기", **V130)
+    run_dir.result("T001", result(todo=TODO, notify="- 색은 규약대로"))
+    judged(run_dir)
+    p = run_script("screen", run_dir.path, "T001", "--save")
+    assert p.returncode == 0, p.output
+    lines = p.stdout.splitlines()
+    at = lines.index("■ 하실 일·허용 요청 (2)")
+    assert lines[at + 1].startswith("- 실행된 화면을 열어 가입 단추가 눌리는지 보고 승인")
+    assert lines[at + 2] == "  - 주소: http://localhost:3000/signup"
+    assert lines[at + 3].startswith("- 결제 콘솔에서 시험 키를 받아 넣기")
+    answer = next(i for i, l in enumerate(lines) if l.startswith("답  "))
+    assert at < answer, "하실 일은 답 줄 앞에 있다"
+    unfold = next(l for l in lines if l.startswith("펼침: "))
+    assert "하실 일" not in unfold and "알릴 것 1" in unfold, "펼침의 건수는 접힌 칸만이다. 하실 일은 화면에 다 보인다"
+
+
+def test_todo_items_are_on_the_sheet(run_dir):
+    import visual
+    run_dir.task("T001", "가입 화면", kind="design", block="설계", status="승인대기", **V130)
+    run_dir.result("T001", result(todo=TODO))
+    judged(run_dir)
+    t = lib.load_tasks(str(run_dir.path))["T001"]
+    page = "\n".join(visual._head_blocks(str(run_dir.path), t, lambda x: x))
+    assert "하실 일·허용 요청 (2)" in page and "결제 콘솔에서 시험 키를 받아 넣기" in page
+
+
+def test_todo_block_is_absent_when_the_cell_is_empty(run_dir):
+    out = shown(run_dir)
+    assert "하실 일" not in out
+
+
+def test_todo_items_do_not_count_against_the_boundary_text_budget():
+    import report
+    lines = [report.NO_ASK, "■ 하실 일·허용 요청 (1)", "- " + "가" * 1300, "  - 주소", "", "답  진행"]
+    assert not [w for w in report.warnings(lines) if "글자 수" in w]

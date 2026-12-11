@@ -33,6 +33,7 @@ NO_ASK = "이 경계를 지나면 여기 적힌 결정을 다시 묻지 않습�
 BOUNDARY_ANSWER = "답  진행 / 진행, 단 {조건} / 결정 {n} 다시 / 멈춤   (질문의 답을 모두 앞에 쓰고 `진행`은 맨 뒤에. 예: 전1 됨, 2가, 진행)"
 FIX_MARK, NEXT_MARK = "[하네스가 고칠 것]", "[다음 경계에서 물음]"
 REVIEW = "리뷰 자료"   # screen.REVIEW_MATERIAL과 같은 칸 이름
+TODO = "하실 일·허용 요청"
 # 명령 표(7판 규칙 4.4)의 어림: 쓰는 명령, 되돌리기 어려운 명령. 사람이 줄을 보고 고치게 어림만 한다
 WRITES = re.compile(r"\b(?:deploy|publish|push|migrate|migration|apply|upload|put|create|delete|drop|rm|truncate|insert|update|"
                     r"rollback|release|merge|tag|secret|set|reset|restore|seed)\b", re.I)
@@ -169,6 +170,17 @@ def questions(b, start=1):
             out.append("  답: {} / {} 확인 먼저 / {} 펼쳐".format(" / ".join(forms), n, n))
         n += 1
     return out, n
+
+
+def todo(b):
+    """「하실 일·허용 요청」 칸의 줄. 사람이 손으로 할 일이라 줄이거나 접지 않고 작성자 글 그대로 싣는다(옛 화면과 같은 제목)."""
+    items = _items(b["screen"].get(TODO, ""))
+    if not items:
+        return []
+    out = ["■ {} ({})".format(TODO, len(items))]
+    for item in items:
+        out += ["- " + item[0]] + item[1:]
+    return out
 
 
 def _without_cmd(lines):
@@ -310,6 +322,8 @@ def boundary(run_dir, b, extra=None):
     qs, _ = questions(b)
     if qs:
         out += [""] + qs
+    if todo(b):
+        out += [""] + todo(b)
     out += [""] + list(extra or []) + [BOUNDARY_ANSWER, _unfold(b)]
     if raw:
         out += [""] + raw
@@ -366,6 +380,8 @@ def instant(run_dir, b, extra=None):
         out += [""] + table
     if qs:
         out += [""] + qs
+    if todo(b):
+        out += [""] + todo(b)
     out += [""] + list(extra or []) + ["답  질문의 답 / 멈춤   (예: 1가, 2 확인 먼저)", _unfold(b)]
     if raw:
         out += [""] + raw
@@ -385,9 +401,14 @@ def render(run_dir, b, extra=None):
 
 def parts(lines):
     """[(종류, 글)]: 머리 칸, 경계 보고 본문(머리·질문·명령 밖), 질문 하나씩. 글자 예산은 부분마다 잰다(7판 규칙 4.2·3.4)."""
-    out, body, q = [], [], None
+    out, body, q, own = [], [], None, False
     head = [l for l in lines if l.startswith(("실행 위치", "늘어난 까닭", "지금까지 방향", "원래 요청", "풀려는 문제", " " * run_position.WIDTH))]
     for line in lines:
+        if line.startswith("■ ") or not line.strip():
+            own = line.startswith("■ " + TODO)   # 하실 일은 사람이 할 일의 원문이라 본문의 글자 예산에 넣지 않는다(빈 줄까지)
+        if own:
+            q = None
+            continue
         if line in head or line.startswith(("펼침: ", "답  ", "■ 명령 원문", "명령 표", " 줄 |")) or re.match(r"^ \d+ \| ", line):
             continue
         m = re.match(r"^- \[(\d+)\] ", line)
