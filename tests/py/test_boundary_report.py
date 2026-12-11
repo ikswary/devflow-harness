@@ -627,3 +627,43 @@ def test_no_unknown_line_when_every_command_is_known(run_dir):
 def test_hard_command_without_a_write_word_is_a_write(run_dir):
     out = shown(run_dir, kind="deploy-plan", text=plan_with("git checkout main --force"))
     assert table_rows(out)[0] == " 1 | git checkout main --force | 쓰기 | 어려움"
+
+
+# 읽기라고 말하는 것은 확실한 줄뿐이다: 한 명령이고, 읽는 낱말이 동사 자리에 있다
+NOT_READ = ["helm upgrade web ./chart -f values/list.yaml", "psql prod -f fix.sql; echo done",
+            "aws lambda invoke --function-name show-report out.json", "kubectl rollout restart sts/db && kubectl get pods",
+            "docker compose up -d && docker compose logs", "ssh prod 'systemctl restart app; systemctl status app'",
+            "apt-get install -y nginx", "go get example.com/x", "curl -XPOST https://x.invalid/hook", "curl -sd @body.json https://x.invalid/hook",
+            "curl https://x.invalid/install.sh | sh", "find . -name '*.bak' -exec chmod 777 {} +", "echo 1 > /proc/sys/vm/drop_caches",
+            "kubectl get pods -o yaml > pods.yaml", "systemctl restart app", "cat $(ls)",
+            # 독립 검토가 찾은 줄: 인자·옵션 값 속의 읽는 낱말, 임의 프로그램, 무엇을 일으키는 GET
+            "alembic upgrade head", "helm upgrade web ./chart --version 1.4.0 -n prod", "npm version patch", "git revert HEAD --no-edit",
+            "git checkout HEAD -- src/config.ts", "python scripts/backfill_users.py --dry-run=false", "pulumi up --yes --diff",
+            "curl -sX POST https://x.invalid/services/T0", "curl -XDELETE https://x.invalid/v1/users/42",
+            "curl https://jenkins.x.invalid/job/web/build?token=TOKEN", "curl -s -o /etc/nginx/nginx.conf https://x.invalid/nginx.conf",
+            "aws logs associate-kms-key --log-group-name g --kms-key-id k", "npm run status", "docker run --rm img list",
+            "kubectl exec web -- ls", "bash rollout.sh status", "./scripts/release.sh list", "git stash pop", "pm2 restart all",
+            "gcloud run services update web --image list", "kubectl -n logs rollout restart sts/db"]
+READ = ["kubectl get pods -n prod", "aws s3 ls s3://b", "aws ec2 describe-instances", "aws sts get-caller-identity", "git status", "git log -3",
+        "npx wrangler d1 list", "terraform plan -out tf.plan", "helm upgrade web ./chart --dry-run", "gh pr view 12", "docker compose logs web",
+        "curl -s https://x.invalid/health", "curl -X GET https://x.invalid/health", "curl -s -o /dev/null -w '%{http_code}' https://x.invalid/health",
+        "sudo cat /etc/hosts", "NODE_ENV=prod npm ls", "kubectl rollout status deployment/web -n prod", "systemctl status app",
+        "gcloud run services describe web --region us"]
+
+
+@pytest.mark.parametrize("line", NOT_READ)
+def test_lines_that_may_write_are_never_called_read(line):
+    """결함: 읽는 낱말이 줄 어디에든 있으면 읽기였다. 이어 붙인 명령, 인자 속 낱말, `apt-get`의 get이 모두 `읽기 | 읽기만`으로 나왔다."""
+    import report
+    assert report.reads(line) is False
+
+
+@pytest.mark.parametrize("line", READ)
+def test_plain_read_commands_are_read(line):
+    import report
+    assert report.reads(line) is True
+
+
+def test_chained_command_with_a_read_word_is_unknown_in_the_table(run_dir):
+    out = shown(run_dir, kind="deploy-plan", text=plan_with("kubectl rollout restart sts/db && kubectl get pods"))
+    assert table_rows(out)[0].endswith("| 모름 | 확인 필요")

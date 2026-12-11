@@ -39,11 +39,84 @@ WIREFRAME = "와이어프레임:"   # 화면 설계 「알릴 것」 첫 줄의 
 WRITES = re.compile(r"\b(?:deploy|publish|push|migrate|migration|apply|upload|put|create|delete|drop|rm|truncate|insert|update|"
                     r"rollback|release|merge|tag|secret|set|reset|restore|seed)\b", re.I)
 HARD = re.compile(r"\b(?:drop|delete|truncate|purge|destroy)\b|\brm\s+-r|--force\b|\bforce-push\b|\breset\s+--hard\b", re.I)
-# 읽기만 하는 명령의 낱말. 쓰는 낱말도 읽는 낱말도 없는 줄은 읽기라고 하지 않고 `모름 | 확인 필요`로 낸다(모르는 것을 안전하다고 말하지 않는다)
-READS = re.compile(r"\b(?:get|list|ls|status|show|logs?|diff|describe|cat|head|tail|grep|find|echo|whoami|version|info|inspect|view|"
-                   r"plan)\b|--dry-run\b|--version\b", re.I)
-CURL = re.compile(r"^\s*curl\b")
-CURL_SENDS = re.compile(r"\s(?:-X|--request|-d|--data\S*|-F|--form\S*|-T|--upload-file|--json)\b")
+# 읽기만 하는 줄의 어림. 확실한 줄만 읽기라고 한다(모르는 것을 안전하다고 말하지 않는다). 그 밖은 `모름 | 확인 필요`다.
+# 읽기: 한 명령이고(잇기·파이프·넘기기·끼워 넣기 없음), 임의 프로그램을 돌리는 명령이 아니고, 명령 바로 뒤(첫 옵션 앞)의 낱말에
+# 읽는 동사가 있고 일으키는 낱말이 없다. 옵션 값과 인자 속의 낱말은 보지 않는다.
+UNIX_READ = ("cat", "head", "tail", "grep", "ls", "diff", "whoami")
+READ_VERB = ("list", "ls", "status", "show", "log", "logs", "diff", "describe", "inspect", "view", "plan")
+AWS_READ = re.compile(r"^(?:get|list|describe)-[\w-]+$|^ls$")   # aws {서비스} {동사}
+GET_TOOLS = ("kubectl", "oc", "helm")   # 맨 `get`이 읽기인 도구(`go get`·`apt-get`은 쓴다)
+PATH_TOOLS = ("gcloud", "az")           # 동사가 묶음 이름 여럿 뒤에 온다(`gcloud run services describe`)
+OPAQUE = ("ssh", "sh", "bash", "zsh", "python", "python3", "node", "ruby", "perl", "php", "make", "just", "task", "xargs", "env", "nohup")
+ACTS = frozenset("call invoke execute exec run trigger send start stop restart scale enable disable add remove import sync upgrade install "
+                 "patch edit replace annotate label cordon drain taint rollback promote approve cancel kill rm mv cp prune revert checkout "
+                 "switch commit rebase pull fetch clone init build up down pause resume failover rotate revoke grant attach detach unset "
+                 "expose autoscale rerun pop drop".split())
+SHELL_JOIN = re.compile(r"&&|\|\||[;|<>`]|\$\(")
+DRY = re.compile(r"(?:^|\s)--dry-run(?:=(?:client|server|true))?(?:\s|$)")
+WRAPPERS = ("sudo", "npx", "bunx")
+CURL_DATA = ("data", "data-raw", "data-binary", "data-urlencode", "data-ascii", "form", "form-string", "upload-file", "json")
+
+
+def _curl_changes(tokens):
+    """curl이 읽기만이 아닌가: 보내는 옵션(-d·-F·-T·--data…·--json), GET·HEAD가 아닌 메서드, `/dev/null` 밖으로 받아 쓰기(-o·-O),
+    질의가 붙은 주소(무엇을 일으키는 GET일 수 있다). 짧은 옵션은 붙여 쓴 꼴(`-XPOST`, `-sd`)도 본다."""
+    for n, tok in enumerate(tokens):
+        after = tokens[n + 1] if n + 1 < len(tokens) else ""
+        if tok.startswith("--"):
+            name, _, value = tok[2:].partition("=")
+            if name in CURL_DATA or name == "remote-name":
+                return True
+            if name == "request" and (value or after).upper() not in ("GET", "HEAD"):
+                return True
+            if name == "output" and (value or after) != "/dev/null":
+                return True
+        elif tok.startswith("-") and len(tok) > 1:
+            flags = tok[1:]
+            if any(c in flags for c in "dFTO"):
+                return True
+            if "X" in flags and (flags.split("X", 1)[1] or after).upper() not in ("GET", "HEAD"):
+                return True
+            if "o" in flags and (flags.split("o", 1)[1] or after) != "/dev/null":
+                return True
+        elif "?" in tok:
+            return True
+    return False
+
+
+def reads(line):
+    """이 명령 줄이 읽기만 하는가(어림). 쓰는 낱말·어려운 낱말이 있는 줄은 부르는 쪽이 먼저 가른다."""
+    if SHELL_JOIN.search(line):
+        return False
+    tokens = line.split()
+    while tokens and (tokens[0] in WRAPPERS or re.match(r"^\w+=", tokens[0])):
+        tokens = tokens[1:]
+    if not tokens:
+        return False
+    cmd = tokens[0]
+    if cmd == "curl":
+        return not _curl_changes(tokens[1:])
+    if "/" in cmd or cmd in OPAQUE:
+        return False
+    if DRY.search(line):
+        return True
+    if cmd in UNIX_READ:
+        return True
+    head = []   # 명령 뒤, 첫 옵션 앞의 낱말
+    for word in tokens[1:]:
+        if word.startswith("-"):
+            break
+        head.append(word.lower())
+    path = head[1:5] if cmd in PATH_TOOLS else head[:2]
+    if ACTS & set(path):
+        return False
+    if cmd == "aws":
+        return len(head) >= 2 and bool(AWS_READ.match(head[1]))
+    if cmd == "git":
+        return head[:1] != [] and head[0] in READ_VERB
+    return any(word in READ_VERB for word in path) or (cmd in GET_TOOLS and head[:1] == ["get"])
+
+
 UNKNOWN_HEAD = "가리지 못한 것    {}  (쓰는 명령인지 스크립트가 가리지 못했습니다. 명령 원문을 보고 판단해 주세요)"
 TABLE_HEAD = "명령 표   (승인하실 것은 이 표의 줄입니다. 명령 원문은 맨 끝에 있습니다)"
 DEPLOYS = re.compile(r"\b(?:deploy|publish|release)\b", re.I)   # 되돌리기 명령이 되돌리는 것은 배포다(마이그레이션·데이터는 아님)
@@ -222,7 +295,7 @@ def commands(run_dir, b):
         if line in back:
             continue
         writes = bool(WRITES.search(line) or HARD.search(line))
-        reads = not writes and bool(READS.search(line) or (CURL.match(line) and not CURL_SENDS.search(line)))
+        read = not writes and reads(line)
         what, said = described.get(n, (None, None))
         if said:
             undo = said
@@ -230,15 +303,15 @@ def commands(run_dir, b):
             undo = "어려움"
         elif writes:
             undo = "되돌리기 명령 있음" if back and DEPLOYS.search(line) else "확인 필요"
-        elif reads:
+        elif read:
             undo = "읽기만"
         else:
             undo = "확인 필요"
         if HARD.search(line) or undo.startswith(("어려움", "안 됨", "불가")):
             hard.append("{}번 줄({})".format(n, _short(what or line, 30)))
-        if not writes and not reads:
+        if not writes and not read:
             unknown.append("{}번 줄({})".format(n, _short(what or line, 30)))
-        table.append(" {} | {} | {} | {}".format(n, _short(what or line, 44), "쓰기" if writes else "읽기" if reads else "모름", undo))
+        table.append(" {} | {} | {} | {}".format(n, _short(what or line, 44), "쓰기" if writes else "읽기" if read else "모름", undo))
     head = ["되돌릴 수 없는 것  {}".format(", ".join(hard) if hard else "없음"),
             "되돌리는 방법      {}".format("되돌리기 명령 {}줄(명령 원문 끝)".format(len(back)) if back else "적힌 되돌리기 명령 없음")]
     if unknown:
