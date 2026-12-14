@@ -123,8 +123,8 @@ DOUBT_TITLE = "근거 부족"
 
 
 def children_lines(result_text):
-    import spawn_children
-    criterion, children = spawn_children.parse_children(result_text)
+    import child_rows
+    criterion, children = child_rows.parse_children(result_text)
     if criterion is None:
         return None, []
     return criterion, ["- {} [{}]{} {}".format(c["title"], c["meta"].get("kind", ""),
@@ -133,10 +133,10 @@ def children_lines(result_text):
 
 
 def child_facts(children):
-    """자식 목록 행(`spawn_children.parse_children`의 항목)의 셈.
+    """자식 목록 행(`child_rows.parse_children`의 항목)의 셈.
     행은 합치지 않는다. 비교 집합은 전체 / `[백로그]` 뺀 행 / 안마다(안 없는 행 + 그 안이 든 행) / 안마다 `[백로그]` 뺀 행이고,
     종류는 같은 부분 집합마다의 서로 다른 kind 수다."""
-    import spawn_children
+    import child_rows
 
     def backlog(c):
         return c["title"].lstrip().startswith("[백로그]")
@@ -146,13 +146,13 @@ def child_facts(children):
 
     options = []
     for c in children:
-        for o in spawn_children.row_options(c):
+        for o in child_rows.row_options(c):
             if o not in options:
                 options.append(o)
     subsets = [list(children), [c for c in children if not backlog(c)]]
     by_option = {}
     for o in options:
-        rows = [c for c in children if not spawn_children.row_options(c) or o in spawn_children.row_options(c)]
+        rows = [c for c in children if not child_rows.row_options(c) or o in child_rows.row_options(c)]
         by_option[o] = len(rows)
         subsets += [rows, [c for c in rows if not backlog(c)]]
     kinds_n, live_kinds = {}, {}
@@ -243,9 +243,9 @@ def fix_cap_item(run_dir, tasks, t, result_text):
     """재검증의 수정 행이 수정 세대 상한에 닿으면 「정해 주실 것」에 올릴 한 항목. spawn_children.py가 같은 값으로 거부한다."""
     if t.get("kind") != "reverify":
         return []
-    import spawn_children
-    _, children = spawn_children.parse_children(result_text)
-    fixes = [c for c in children if c["meta"].get("kind") == "fix" and not spawn_children.parked(c)]
+    import child_rows
+    _, children = child_rows.parse_children(result_text)
+    fixes = [c for c in children if c["meta"].get("kind") == "fix" and not child_rows.parked(c)]
     gen, cap = devflow_lib.child_fix_generation(tasks, t), devflow_lib.fix_cap(run_dir)
     if not fixes or gen is None or gen < cap:
         return []
@@ -776,13 +776,64 @@ ROW_CRITERIA_EMPTY = "- [기본형 판정 기준] {}: 기준이 적히지 않았
 def row_criteria_items(result_text):
     """완료 기준을 행이 정하는 kind(등록표 `ROW_CRITERIA_KINDS`)의 자식 행마다 그 「판정 기준」을 그대로 실은 물음.
     작성자가 승인 화면에 옮기지 않아도 사람이 기준을 보고 답한다(물음이 하나 생기므로 알림으로 지나가지 않는다)."""
-    import spawn_children
+    import child_rows
     out = []
-    for c in spawn_children.parse_children(result_text)[1]:
+    for c in child_rows.parse_children(result_text)[1]:
         if c["meta"].get("kind") in kinds.ROW_CRITERIA_KINDS:
             lines = [l.strip() for l in c["body"].get("판정 기준", "").splitlines() if l.strip()]
             out.append("\n".join([(ROW_CRITERIA_ITEM if lines else ROW_CRITERIA_EMPTY).format(c["title"])] + ["  " + l for l in lines]))
     return out
+
+
+def branch_question(t, screen, result_text):
+    """본 task를 하나만 내는 kind(등록표 `ONE_MAIN_CHILD_KINDS`)가 선택지 행을 냈는데 작성자가 `[갈림길]` 항목을 쓰지 않았으면
+    행 제목으로 만든 질문. 사람이 고르지 않은 채 메인이 안을 정하는 일이 없게 한다(spawn_children.py가 그 답과 --option을 대조한다)."""
+    import child_rows
+    if t.get("kind") not in kinds.ONE_MAIN_CHILD_KINDS:
+        return []
+    by = {}
+    for c in child_rows.parse_children(result_text)[1]:
+        for o in child_rows.row_options(c):
+            if child_rows.OPTION_RE.match(o):
+                by.setdefault(o.split("/", 1)[1], []).append(c["title"])
+    if not by or any(l.startswith("- " + report.BRANCH_LABEL) for l in screen.get("정해 주실 것", "").splitlines()):
+        return []
+    parts = ["({}) {}".format(a, ", ".join(by[a])) for a in sorted(by)]
+    if len(by) == 1:   # 옮겨 갈 길이 질문 task 없이 시작하면 그 안의 행이 없다
+        parts.append("({}) 다른 길로 시작".format("나" if "가" in by else "가"))
+    return ["- {} 시작하는 길이 갈립니다: {}\n  {}".format(report.BRANCH_LABEL, " / ".join(parts), report.BRANCH_FALLBACK)]
+
+
+def shown_answer(t, head, allowed=None):
+    """남긴 화면(screen-shown.md)에서 글이 head로 시작하는 질문 하나에 사람이 답한 값. 승인 기록의 원문을 그 화면으로 다시 푼다
+    (--answer와 같은 풀이. 가장 늦은 답이 이긴다). allowed가 없으면 그 질문 첫 줄의 선택지 글자만 받는다.
+    (값, "") 또는 (None, 읽지 못한 까닭)."""
+    path = os.path.join(t["_dir"], "screen-shown.md")
+    if not os.path.isfile(path):
+        return None, "남긴 화면(screen-shown.md)이 없음"
+    shown = devflow_lib.read_text(path)
+    found = [(n, body.split("\n")[0]) for n, body in shown_items(shown).items() if body.startswith(head)]
+    if len(found) != 1:
+        return None, "남긴 화면에 `{}` 질문이 {}개".format(head, len(found))
+    number, first = found[0]
+    values = set(allowed or CHOICE_LETTER.findall(first))
+    for line in reversed(devflow_lib.record_lines(t)):
+        quoted = re.search(r'"([^"]+)"', line)
+        for got in (resolve_answer(shown, t["id"], quoted.group(1)) or []) if quoted else []:
+            hit = re.match(r"^항목 ([\d, ]+): \(?([가-힣]+)\)?(?= \||$)", got)
+            if hit and number in [int(x) for x in hit.group(1).split(",")] and hit.group(2) in values:
+                return hit.group(2), ""
+    return None, "승인 기록에 질문 {}의 답({})이 든 원문이 없음".format(number, "·".join(sorted(values)) or "선택지 없음")
+
+
+def branch_answer(t):
+    """`[갈림길]` 질문에 사람이 고른 글자. (글자, "") 또는 (None, 까닭)."""
+    return shown_answer(t, report.BRANCH_LABEL)
+
+
+def row_criteria_answer(t, title):
+    """행 기준 kind의 행 `title`의 판정 기준 질문에 사람이 한 답(예·아니오). (값, "") 또는 (None, 까닭)."""
+    return shown_answer(t, ROW_CRITERIA_ITEM[2:].format(title).split(":")[0] + ":", ("예", "아니오"))
 
 
 def build(run_dir, tid, tasks=None):
@@ -823,6 +874,7 @@ def build(run_dir, tid, tasks=None):
     claim_cells = dict(screen)   # 주장은 작성자가 쓰고 판정자가 옮긴 칸에서만 뽑는다(아래에서 스크립트가 더하는 줄은 보지 않는다)
     sources = decided_and_premises(screen, t)
     points_to_cells(screen, t, tasks, run_dir)
+    add_items(screen, "정해 주실 것", branch_question(t, screen, result_text), top=True)
     add_items(screen, "정해 주실 것", row_criteria_items(result_text))
 
     resolved = main_run_resolved(t["_dir"])
@@ -881,8 +933,8 @@ def build(run_dir, tid, tasks=None):
     criterion, kids = children_lines(result_text)
     facts = None
     if criterion is not None:
-        import spawn_children
-        facts = child_facts(spawn_children.parse_children(result_text)[1])
+        import child_rows
+        facts = child_facts(child_rows.parse_children(result_text)[1])
     claims = count_claims(claim_cells, criterion, facts)
     table = judge_top.get("판정 표", "")
     undecided_in_table = table_blocks(table, resolved) or table_blocks(run_table, resolved, allow_target=True)
@@ -945,7 +997,7 @@ def build(run_dir, tid, tasks=None):
     notify_kind = notify_kind or (between and t.get("kind") not in kinds.NEVER_NOTIFY_KINDS)
     if v120 and facts and design_screen(t):
         add_items(screen, "건수만", ["- 자식 행 {}, 판정 통과 뒤 코드를 볼 task {}".format(
-            facts["rows"] - facts["backlog"], security_tasks(run_dir, spawn_children.parse_children(result_text)[1]))])
+            facts["rows"] - facts["backlog"], security_tasks(run_dir, child_rows.parse_children(result_text)[1]))])
     identity = devflow_lib.source_tested_lines(run_dir, t)
     if v120 and not (notify_ok and notify_kind):
         add_items(screen, "알릴 것", moved_revision_lines(tasks, t) + correction_lines(tasks, t) + held_design_lines(tasks, t) + identity)
@@ -1002,12 +1054,12 @@ def design_screen(t):
 def security_tasks(run_dir, children):
     """판정 통과 뒤 코드를 볼 task 수(1.2.0의 7.2절 6): 코드 행 가운데 코드 확인과 같은 범위(`places.security_marked`)의 보안 표지가 있는 것.
     `[백로그]` 행은 세지 않는다. 정본을 못 읽으면 행의 표지만 본다."""
-    import spawn_children
+    import child_rows
 
     def secure(c):
         signature = c["body"].get("시그니처와 결정 번호", "")
-        row = {"_sections": {"시그니처와 결정 번호": signature}, "closes_ac": spawn_children.split_list(c["meta"].get("closes_ac", "")),
-               "partial_ac": spawn_children.split_list(c["meta"].get("partial_ac", ""))}
+        row = {"_sections": {"시그니처와 결정 번호": signature}, "closes_ac": child_rows.split_list(c["meta"].get("closes_ac", "")),
+               "partial_ac": child_rows.split_list(c["meta"].get("partial_ac", ""))}
         try:
             return places.security_marked(run_dir, row)
         except (OSError, UnicodeError):
@@ -1078,8 +1130,8 @@ def revision_only(run_dir, tasks, t, result_text, cells):
     if devflow_lib.PROPERTY_MARK.search(own_cell_items("알릴 것", cells.get("알릴 것", ""), True)) \
             or devflow_lib.item_count(own_cell_items("확인 안 된 것", cells.get("확인 안 된 것", ""), True)):
         return False
-    import spawn_children
-    if spawn_children.parse_children(result_text)[1]:
+    import child_rows
+    if child_rows.parse_children(result_text)[1]:
         return False
     for path in paths:
         canon, revised = os.path.join(run_dir, *path.split("/")), os.path.join(t["_dir"], "revised", *path.split("/"))

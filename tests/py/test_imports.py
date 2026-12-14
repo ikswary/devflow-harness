@@ -21,7 +21,7 @@ LAYERS = {
     "kinds": 0,
     "devflow_lib": 1,
     "task_set": 2, "spawn_children": 2, "exec": 2, "machine_check": 2, "apply_revision": 2, "eol_setup": 2,
-    "shadow_check": 2, "places": 2, "flow_review": 2, "delegation": 2,
+    "shadow_check": 2, "places": 2, "flow_review": 2, "delegation": 2, "child_rows": 2,
     "board": 2, "screen": 2, "retry_diff": 2, "project_docs": 2, "slots": 2, "deploy_reuse": 2, "plain_text": 2, "judge_facts": 2, "run_position": 2, "report": 2,
     "board_ascii": 3, "board_dash": 3, "collect": 3, "conventions": 3, "decisions": 3, "visual": 3, "md_html": 3,
 }

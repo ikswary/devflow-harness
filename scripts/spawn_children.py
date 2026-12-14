@@ -37,8 +37,14 @@
 - 본 task 하나(등록표 `ONE_MAIN_CHILD_KINDS`의 부모, 지금은 질문 task): 바로 도는 행(백로그·고르지 않은 안 밖)과 그 부모가
   이미 낸 본 task(보류·백로그로 닫힌 것 밖)를 더해 둘 이상이면 거부(종료 코드 3). 안을 바꿔 다시 불러도 같다. 시작 task가 다른
   부분은 `- option:`으로 묶어 한 부분만 만들고 나머지는 --backlog-option으로 백로그에 둔다.
+- 갈림길(본 task 하나인 부모가 낸 `- option:` 행): 묶음은 하나만, --backlog-option은 받지 않는다(미룰 부분은 `[백로그]` 행).
+  --option은 사람이 고른 안이어야 한다: 남긴 화면(screen-shown.md)의 `[갈림길]` 질문에 승인 기록 원문이 답한 글자가 안이고,
+  그 글자의 행이 없으면 `묶음/없음`이다. 다르거나 원문에서 읽지 못하면 거부(종료 코드 3).
+- 다시 돌리기: 이 부모 아래 같은 제목의 자식이 이미 있으면 그 행은 만들지 않고 `이미 있음` 줄을 찍는다(--replace 밖).
+  끊긴 뒤 다시 돌리면 남은 행만 생긴다.
 - 행 기준 kind(등록표 `ROW_CRITERIA_KINDS`)의 행: 부모가 승인(`approval_mode: 승인`)으로 `완료`된 뒤에만 만든다. 그 승인 화면이
-  행의 「판정 기준」을 실어 사용자가 보고 답했다(screen.py). 그 앞이면 거부(종료 코드 3).
+  행의 「판정 기준」을 실어 사용자가 보고 답했다(screen.py). 그 앞이거나, 남긴 화면의 그 질문에 `예`로 답한 승인 원문이
+  없으면 거부(종료 코드 3).
 - `kind: change` 행의 「건드릴 파일」에 정본(spec\\·ui\\·design\\, 고친 판 revised\\) 밖 경로가 있으면 거부(코드를 고치는 변경은 fix).
 
 종료 코드: 0 / 2 사용법(같은 옵션을 두 번 주면 2. 값은 쉼표로) / 3 거부(머리 파일을 만들지 않음)
@@ -51,12 +57,19 @@ from datetime import datetime
 import devflow_lib
 import kinds
 import slots
+from child_rows import OPTION_RE, parse_children, parked, row_options, split_list   # 행 읽기(screen.py와 함께 쓴다)
 
-OPTION_RE = re.compile(r"^[^/\s,]+/[^/\s,]+$")
 ONE_MAIN_CHILD = ("본 task는 하나: 바로 도는 본 task가 {}개({}) — 시작 task가 다른 부분을 한 실행에 섞지 않는다(마무리·전체 검증의 주인이 갈린다). "
                   "행에 `- option:`을 달고 이번 실행의 한 부분만 --option으로, 뒤로 미루는 부분은 --backlog-option으로 넘긴다. "
                   "이미 만든 본 task를 바꾸려면 그 task를 `보류`로 닫은 뒤 만든다")
+BRANCH_ONE_GROUP = "갈림길은 한 묶음만: {} — 본 task의 선택지는 묶음 하나로 쓴다(나누는 갈림길이면 부분마다 맞는 kind로 행을 쓴다)"
+BRANCH_NO_BACKLOG = ("--backlog-option은 본 task의 선택지에 쓰지 않는다({}): 다른 안은 같은 요청을 받는 다른 길이라 백로그에 두면 일이 겹친다 — "
+                     "뒤로 미룰 부분은 이번 실행의 안에 `[백로그]` 행으로 쓴다")
+BRANCH_UNREAD = "고른 안을 승인 원문에서 읽지 못함: {} — 화면을 `screen.py … --save`로 남기고 답 원문(`1나`처럼 질문 번호와 글자)을 --record로 적은 뒤 만든다"
+BRANCH_MISMATCH = "승인 원문의 답은 ({})이다 — --option {}로 넘긴다(받은 값: {})"
+ALREADY_MADE = "이미 있음: {} {} — 같은 제목의 자식이 있어 만들지 않는다(머리 파일이 원천이다)"
 ROW_CRITERIA_UNAPPROVED = "{}: 이 행은 판정 기준을 사용자가 받아들인 뒤에만 만든다 — 부모 {}가 승인으로 `완료`되어야 한다(지금 {}{})"
+ROW_CRITERIA_UNANSWERED = "{}: 판정 기준을 받아들인 답(`예`)이 승인 원문에 없음({}) — 화면의 `[기본형 판정 기준]` 질문에 `예`로 답한 원문이 있어야 만든다"
 
 
 def main_children(tasks, parent):
@@ -65,52 +78,6 @@ def main_children(tasks, parent):
     own = kinds.KINDS[parent["kind"]].children if parent.get("kind") in kinds.KINDS else ()
     return sorted(o["id"] for o in tasks.values() if o.get("parent") == parent.get("id") and o.get("kind") in own
                   and o.get("status") not in devflow_lib.HELD_STATUSES)
-
-
-def parse_children(result_text):
-    top = devflow_lib.sections(result_text, level=2)
-    block = top.get("자식 목록")
-    if block is None:
-        return None, []
-    criterion = ""
-    for line in block.splitlines():
-        if line.startswith("나눈 기준:"):
-            criterion = line.split(":", 1)[1].strip()
-    children = []
-    current = None
-    sub = None
-    for line in block.splitlines():
-        if line.startswith("### 자식:"):
-            current = {"title": line.split(":", 1)[1].strip(), "meta": {}, "body": {}}
-            children.append(current)
-            sub = None
-        elif current is None:
-            continue
-        elif line.startswith("#### "):
-            sub = line[5:].strip()
-            current["body"][sub] = []
-        elif sub is not None:
-            current["body"][sub].append(line)
-        elif line.startswith("- ") and ":" in line:
-            key, raw = line[2:].split(":", 1)
-            current["meta"][key.strip()] = raw.strip()
-    for c in children:
-        c["body"] = {k: "\n".join(v).strip() for k, v in c["body"].items()}
-    return criterion, children
-
-
-def split_list(raw):
-    return [x.strip() for x in raw.split(",") if x.strip()]
-
-
-def row_options(child):
-    return split_list(child["meta"].get("option", ""))
-
-
-def parked(child):
-    """바로 돌지 않는 행: `[백로그]` 행과 option 키 없는 옛 `[안 …]` 행(고른 안인지 스크립트가 모른다)."""
-    title = child["title"].lstrip()
-    return title.startswith("[백로그]") or (title.startswith("[안") and not row_options(child))
 
 
 def row_paths(child, appended):
@@ -395,6 +362,32 @@ def main(argv):
 
     def idle(c):   # 바로 돌지 않는 행: [백로그]·옛 [안 …] 행과 --backlog-option으로 백로그에 둘 행
         return parked(c) or c["title"] in shelved
+    # 다시 돌려도 둘이 되지 않는다: 이 부모 아래 같은 제목의 자식이 있으면 그 행은 건너뛴다(끊긴 뒤 이어 만들 때도 같다)
+    made = {} if replace else {str(o.get("title", "")).strip(): o["id"] for o in tasks.values() if o.get("parent") == parent_id}
+    already = [c for c in rows if c["title"] in made]
+    listed = rows   # 목록의 차례 그대로(이미 만든 행 포함). 같은 흐름 코드 행의 자동 의존이 이 차례를 본다
+    rows = [c for c in rows if c["title"] not in made]
+    groups = {}
+    for c in children:
+        for o in row_options(c):
+            if OPTION_RE.match(o):
+                groups.setdefault(o.split("/", 1)[0], set()).add(o.split("/", 1)[1])
+    if parent.get("kind") in kinds.ONE_MAIN_CHILD_KINDS and groups:
+        # 갈림길: 사람이 고른 안으로만 만든다. 남긴 화면의 `[갈림길]` 질문에 답한 글자가 곧 안이고, 그 글자의 행이 없으면 `없음`이다
+        import screen
+        got = split_list(opt("--option")) if "--option" in argv else []
+        if len(groups) > 1:
+            problems.append(BRANCH_ONE_GROUP.format(", ".join(sorted(groups))))
+        elif "--backlog-option" in argv:
+            problems.append(BRANCH_NO_BACKLOG.format(opt("--backlog-option")))
+        else:
+            letter, why = screen.branch_answer(parent)
+            group = next(iter(groups))
+            want = "{}/{}".format(group, letter if letter in groups[group] else "없음")
+            if letter is None:
+                problems.append(BRANCH_UNREAD.format(why))
+            elif got != [want]:
+                problems.append(BRANCH_MISMATCH.format(letter, want, ", ".join(got) or "없음"))
     live = [c["title"] for c in rows if not idle(c)]
     if parent.get("kind") in kinds.ONE_MAIN_CHILD_KINDS:
         have = ["이미 만든 " + i for i in main_children(tasks, parent)] if live else []
@@ -405,6 +398,11 @@ def main(argv):
         if c["meta"].get("kind") in kinds.ROW_CRITERIA_KINDS and not approved:
             mode = str(parent.get("approval_mode", "")).strip()
             problems.append(ROW_CRITERIA_UNAPPROVED.format(c["title"], parent_id, parent.get("status", ""), ", " + mode if mode else ""))
+        elif c["meta"].get("kind") in kinds.ROW_CRITERIA_KINDS:
+            import screen
+            said, why = screen.row_criteria_answer(parent, c["title"])
+            if said != "예":
+                problems.append(ROW_CRITERIA_UNANSWERED.format(c["title"], "답: " + said if said else why))
     if replace and parent.get("kind") != "change":
         problems.append("--replace는 변경 task의 자식 목록에만({}는 {})".format(parent_id, parent.get("kind")))
     pairs = pair_rows(tasks, parent_id, rows, problems) if replace else {}
@@ -416,6 +414,7 @@ def main(argv):
         else:
             ids[c["title"]] = "T{:03d}".format(number)
             number += 1
+    ids.update({c["title"]: made[c["title"]] for c in already})   # 뒤 행이 이미 만든 형제를 제목으로 가리킬 수 있다
     for c in rows:
         kind = c["meta"].get("kind")
         if not kind:
@@ -480,8 +479,16 @@ def main(argv):
     code_in_flow = {}   # 흐름 → 이 목록의 앞 코드 행 [(id, 행)]
     plan = []
     notes = {}   # 출력 줄 끝에 붙일 영역 규칙 표시
-    for c in rows:
+    for c in listed:
         tid = ids[c["title"]]
+        if c["title"] in made:
+            # 이미 만든 행: 다시 만들지 않되, 뒤 코드 행이 기댈 "앞 코드 행"으로는 센다(닫아 둔 것은 빼고)
+            if c["meta"].get("kind") in kinds.AUTO_DEPEND_KINDS and c["meta"].get("flow", "") and not idle(c) \
+                    and tasks[tid].get("status") not in devflow_lib.HELD_STATUSES \
+                    and not (domain and is_docs_row(c, paths["문서"])):
+                last_code_in_flow[c["meta"]["flow"]] = tid
+                code_in_flow.setdefault(c["meta"]["flow"], []).append((tid, c))
+            continue
         depends = []
         for dep in split_list(c["meta"].get("depends_on", "")):
             if dep in skipped_titles or (dep in shelved and not idle(c)):
@@ -557,6 +564,8 @@ def main(argv):
     print("나눈 기준: {}".format(criterion or "(적히지 않음)"))
     for c in skipped:
         print("고르지 않은 안의 행(만들지 않음): {} [{}]".format(c["title"], c["meta"].get("option", "")))
+    for c in already:
+        print(ALREADY_MADE.format(made[c["title"]], c["title"]))
     tail = " (dry-run)" if dry else ""
     for tid, c, depends, status, gen in plan:
         head = "{} {} [{}] 흐름={} 의존={}".format(tid, c["title"], c["meta"].get("kind"),

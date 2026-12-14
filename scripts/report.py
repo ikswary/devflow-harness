@@ -29,6 +29,8 @@ OPTION_NOTE = "  (선택지마다 정본에 넣을 문장은 펼침에 있습니
 LABELS = (("[탐침] ", "[직접 확인] "),)
 GROWTH_LABEL = "[늘어남]"   # 작성자가 쓰는 늘어남 질문의 머리(formats/screen-cells.md)
 GROWTH_FALLBACK = "(작성자가 쓰지 않아 하네스가 만든 질문입니다)"   # 형식의 머리표를 사람의 말로(묶음 한 줄)
+BRANCH_LABEL = "[갈림길]"   # 질문 task가 시작 행을 바로잡는 질문의 머리표. 답 글자가 `- option: 묶음/안`의 안이다
+BRANCH_FALLBACK = "(작성자가 쓰지 않아 하네스가 일의 제목만으로 만든 질문입니다)"
 NO_ASK = "이 경계를 지나면 여기 적힌 결정을 다시 묻지 않습니다."
 BOUNDARY_ANSWER = "답  진행 / 진행, 단 {조건} / 결정 {n} 다시 / 멈춤   (질문의 답을 모두 앞에 쓰고 `진행`은 맨 뒤에. 예: 전1 됨, 2가, 진행)"
 FIX_MARK, NEXT_MARK = "[하네스가 고칠 것]", "[다음 경계에서 물음]"
@@ -529,4 +531,7 @@ def warnings(lines):
     if any(GROWTH_FALLBACK in line for line in lines):
         out.append("! 늘어남 질문 없음: 작성자에게 「정해 주실 것」 맨 앞에 `[늘어남]` 항목(선택지마다 원래 요청이 어떻게 나가는지)을 "
                    "쓰게 한다(formats/screen-cells.md, 「승인 화면」 고침 한 번에 함께)")
+    if any(BRANCH_FALLBACK in line for line in lines):
+        out.append("! 갈림길 질문 없음: 선택지 행(`- option:`)을 냈는데 「정해 주실 것」에 `[갈림길]` 항목이 없다 — 작성자에게 맨 앞에 "
+                   "쓰게 한다(읽고 안 사실, 첫 줄에 선택지 `(가)`·`(나)`와 달라지는 것. 「승인 화면」 고침 한 번에 함께)")
     return out + (["! 사람의 말(작성자 글이면 한 번 고치게 하고, 스크립트가 만든 줄이면 그대로 둔다): " + " / ".join(found)] if found else [])

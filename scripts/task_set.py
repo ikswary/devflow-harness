@@ -1708,6 +1708,11 @@ def cmd_new(run_dir, args, kv):
         if have:
             print("거부: " + spawn_children.ONE_MAIN_CHILD.format(1 + len(have), ", ".join([title] + ["이미 만든 " + i for i in have])))
             return 3
+        rows = spawn_children.parse_children(devflow_lib.read_text(os.path.join(above["_dir"], "result.md")))[1] \
+            if os.path.isfile(os.path.join(above["_dir"], "result.md")) else []
+        if any(spawn_children.row_options(c) for c in rows):
+            print("거부: {}는 선택지 행을 냈다 — 본 task는 `spawn_children.py … --option`으로만 만든다(승인 원문의 답과 대조한다)".format(above["id"]))
+            return 3
     body = place_body[0] if place_key else devflow_lib.sections(devflow_lib.read_text(body_from), level=2)
     if not body.get("범위") or not body.get("판정 기준"):
         print("--body-from 파일에 「범위」와 「판정 기준」 절이 있어야 함")

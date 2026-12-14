@@ -14,6 +14,16 @@ ROW = ("\n## 자식 목록\n\n### 자식: 시험이 느린 곳 조사\n- kind: g
 OTHER = ("\n## 자식 목록\n\n### 자식: 설계\n- kind: design\n\n#### 범위\n요청 원문\n\n#### 판정 기준\n1. 자체 검증\n")
 
 
+def asked(run_dir, answer):
+    """질문 task를 실제 길로 묻고 답을 적는다(화면 저장 → 승인 기록 → 완료)."""
+    run_dir.task("T001", "질문", kind="question", block="질문", status="승인대기", **V130)
+    run_dir.result("T001", result() + ROW)
+    judged(run_dir)
+    assert run_script("screen", run_dir.path, "T001", "--save").returncode == 0
+    p = run_script("task_set", run_dir.path, "T001", "--status", "완료", "--record", "승인|승인|" + answer)
+    assert p.returncode == 0, p.output
+
+
 def test_generic_doc_is_a_leaf_under_the_question_task():
     k = kinds.KINDS["generic-doc"]
     assert ("question", "generic-doc") in kinds.EDGES
@@ -55,8 +65,7 @@ def test_parent_screen_is_unchanged_without_a_generic_row(run_dir):
 
 
 def test_generic_row_spawns_with_its_criteria(run_dir):
-    run_dir.task("T001", "질문", kind="question", block="질문", status="완료", approved="2026-12-14 10:00:00", approval_mode="승인", **V130)
-    run_dir.result("T001", result() + ROW)
+    asked(run_dir, "1 예, 진행")
     p = run_script("spawn_children", run_dir.path, "T001")
     assert p.returncode == 0, p.output
     child = run_dir.tasks()["T002"]
@@ -101,3 +110,18 @@ def test_run_end_does_not_wait_for_a_wrap_up_that_a_report_only_run_never_makes(
     from conftest import ROOT
     text = (ROOT / "references" / "main" / "run-end.md").read_text(encoding="utf-8")
     assert "코드·정본을 고치지 않는 task만 돈 실행" in text
+
+
+def test_generic_row_is_not_made_when_the_criteria_were_refused(run_dir):
+    asked(run_dir, "1 아니오, 진행")
+    p = run_script("spawn_children", run_dir.path, "T001")
+    assert p.returncode == 3 and "받아들인 답" in p.output and "아니오" in p.output, p.output
+    assert list(run_dir.tasks()) == ["T001"]
+
+
+def test_generic_row_is_not_made_without_a_recorded_answer(run_dir):
+    run_dir.task("T001", "질문", kind="question", block="질문", status="완료", approved="2026-12-14 10:00:00", approval_mode="승인", **V130)
+    run_dir.result("T001", result() + ROW)
+    p = run_script("spawn_children", run_dir.path, "T001")
+    assert p.returncode == 3 and "받아들인 답" in p.output, p.output
+    assert list(run_dir.tasks()) == ["T001"]
