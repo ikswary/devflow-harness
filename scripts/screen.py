@@ -769,6 +769,21 @@ def committed_lines(tasks, t):
     return out
 
 
+ROW_CRITERIA_ITEM = "- [기본형 판정 기준] {}: 정해진 완료 기준이 없는 일이라 아래 기준으로만 확인합니다. 이 기준으로 진행할지"
+
+
+def row_criteria_items(result_text):
+    """완료 기준을 행이 정하는 kind(등록표 `ROW_CRITERIA_KINDS`)의 자식 행마다 그 「판정 기준」을 그대로 실은 물음.
+    작성자가 승인 화면에 옮기지 않아도 사람이 기준을 보고 답한다(물음이 하나 생기므로 알림으로 지나가지 않는다)."""
+    import spawn_children
+    out = []
+    for c in spawn_children.parse_children(result_text)[1]:
+        if c["meta"].get("kind") in kinds.ROW_CRITERIA_KINDS:
+            lines = [l.strip() for l in c["body"].get("판정 기준", "").splitlines() if l.strip()]
+            out.append("\n".join([ROW_CRITERIA_ITEM.format(c["title"])] + ["  " + l for l in lines]))
+    return out
+
+
 def build(run_dir, tid, tasks=None):
     """화면 재료를 계산한다. 출력 없이 dict를 돌려준다(task_set.py가 알림 조건을 볼 때도 쓴다)."""
     tasks = tasks or devflow_lib.load_tasks(run_dir)
@@ -807,6 +822,7 @@ def build(run_dir, tid, tasks=None):
     claim_cells = dict(screen)   # 주장은 작성자가 쓰고 판정자가 옮긴 칸에서만 뽑는다(아래에서 스크립트가 더하는 줄은 보지 않는다)
     sources = decided_and_premises(screen, t)
     points_to_cells(screen, t, tasks, run_dir)
+    add_items(screen, "정해 주실 것", row_criteria_items(result_text))
 
     resolved = main_run_resolved(t["_dir"])
     read_failed, by_read = unresolved_failed(judge_top.get("통과 못 한 기준", ""), resolved)

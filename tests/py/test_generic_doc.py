@@ -1,0 +1,64 @@
+"""기본형 문서 task(`generic-doc`): 등록표의 다른 kind로 받을 수 없는 일을 문서 하나로 낸다.
+
+- 질문 task의 자식으로만 생기고 자식이 없다. 결과는 늘 묻는다(알림으로 지나가지 않는다).
+- 완료 기준은 kind 정의가 아니라 행의 「판정 기준」이다. 그래서 그 행을 낸 task의 승인 화면 「정해 주실 것」에
+  스크립트가 기준을 그대로 싣는다(작성자가 빠뜨려도 사람이 기준을 보고 승인한다).
+"""
+import kinds
+import screen
+from conftest import run_script
+from test_boundary_report import V130, judged, result
+
+ROW = ("\n## 자식 목록\n\n### 자식: 시험이 느린 곳 조사\n- kind: generic-doc\n\n#### 범위\n전체 시험이 느린 곳. 코드는 고치지 않는다.\n\n"
+       "#### 판정 기준\n1. 느린 곳 상위 목록마다 잰 시간과 잰 명령이 있다\n2. 저장소 변경이 없다\n")
+OTHER = ("\n## 자식 목록\n\n### 자식: 설계\n- kind: design\n\n#### 범위\n요청 원문\n\n#### 판정 기준\n1. 자체 검증\n")
+
+
+def test_generic_doc_is_a_leaf_under_the_question_task():
+    k = kinds.KINDS["generic-doc"]
+    assert ("question", "generic-doc") in kinds.EDGES
+    assert [p for p, c in kinds.EDGES if c == "generic-doc"] == ["question"]
+    assert k.children == () and k.read_judge == "always" and k.run_judge == "never"
+    assert not (k.writes_code_dir or k.writes_canon or k.commit_required or k.auto_depends_in_flow)
+    assert k.boundary == "report" and k.review == "approach" and "generic-doc" in kinds.DECIDES
+    assert "generic-doc" in kinds.ROW_CRITERIA_KINDS
+
+
+def test_generic_doc_result_is_always_asked(run_dir):
+    run_dir.task("T001", "시험이 느린 곳 조사", kind="generic-doc", block=kinds.KINDS["generic-doc"].block, status="자체검증", **V130)
+    run_dir.result("T001", result())
+    judged(run_dir)
+    ok, why = screen.notify_status(str(run_dir.path), "T001")
+    assert ok is False, why
+    p = run_script("task_set", run_dir.path, "T001", "--status", "완료", "--record", "알림|지나감|")
+    assert p.returncode == 3 and run_dir.tasks()["T001"]["status"] == "자체검증", p.output
+
+
+def test_parent_screen_carries_the_row_criteria_and_asks(run_dir):
+    run_dir.task("T001", "질문", kind="question", block="질문", status="자체검증", **V130)
+    run_dir.result("T001", result() + ROW)
+    judged(run_dir)
+    b = screen.build(str(run_dir.path), "T001")
+    decide = b["screen"]["정해 주실 것"]
+    assert "[기본형 판정 기준] 시험이 느린 곳 조사" in decide
+    assert "느린 곳 상위 목록마다 잰 시간과 잰 명령이 있다" in decide and "저장소 변경이 없다" in decide
+    assert b["counts"]["n_decide"] == 1 and b["notify_ok"] is False
+
+
+def test_parent_screen_is_unchanged_without_a_generic_row(run_dir):
+    run_dir.task("T001", "질문", kind="question", block="질문", status="자체검증", **V130)
+    run_dir.result("T001", result() + OTHER)
+    judged(run_dir)
+    b = screen.build(str(run_dir.path), "T001")
+    assert "기본형 판정 기준" not in b["screen"]["정해 주실 것"]
+    assert b["counts"]["n_decide"] == 0 and b["notify_ok"] is True
+
+
+def test_generic_row_spawns_with_its_criteria(run_dir):
+    run_dir.task("T001", "질문", kind="question", block="질문", status="완료", approved="2026-12-14 10:00:00", **V130)
+    run_dir.result("T001", result() + ROW)
+    p = run_script("spawn_children", run_dir.path, "T001")
+    assert p.returncode == 0, p.output
+    child = run_dir.tasks()["T002"]
+    assert child["kind"] == "generic-doc" and child["parent"] == "T001"
+    assert "잰 시간과 잰 명령" in child["_sections"]["판정 기준"]

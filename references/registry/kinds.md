@@ -1,13 +1,14 @@
-## 1. kind 21
+## 1. kind 22
 
 | kind | block | definition | writers | read_judge | run_judge | notify | stages | writes_code_dir | auto_depends_in_flow | needs_touch_files | writes_canon | readback | commit_required | verify_family | glyph | children | engine_hooks | review | boundary |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| question | 질문 | question.md | requirements-writer, cause-writer, design-writer | always | never | 네 칸 모두 0 (`all_cells`) | — | — | — | — | 예 | — | — | — | Q | req-overview, root-cause, design | — | scope | report |
+| question | 질문 | question.md | requirements-writer, cause-writer, design-writer | always | never | 네 칸 모두 0 (`all_cells`) | — | — | — | — | 예 | — | — | — | Q | req-overview, root-cause, design, generic-doc | — | scope | report |
 | brief | 기획 | brief.md | requirements-writer | always | never | 승인만 (`none`) | — | — | — | — | 예 | — | — | — | B | req-detail, ui-design, design | — | scope | report |
 | req-overview | 요구사항 | req-overview.md | requirements-writer | always | never | 승인만 (`none`) | — | — | — | — | 예 | — | — | — | Q | brief | — | scope | report |
 | req-detail | 요구사항 | req-detail.md | requirements-writer | always | never | 승인만 (`none`) | — | — | — | — | 예 | — | — | — | Q | design | block_summary | scope | report |
 | infra-design | 설계 | infra-design.md | infra-writer | always | never | 승인만 (`none`) | — | — | — | — | 예 | — | — | — | I | probe, implementation | infra_premise | approach | between |
 | root-cause | 원인 분석 | root-cause.md | cause-writer | always | always | 승인만 (`none`) | — | 예 | — | — | — | — | — | — | C | implementation, fe-implementation, be-implementation, flow-verify, wrap-up, design | code_dir_writes, repro_patch | approach | report |
+| generic-doc | 기본형 | generic-doc.md | requirements-writer, cause-writer, design-writer | always | never | 승인만 (`none`) | — | — | — | — | — | — | — | — | N | — | row_criteria | approach | report |
 | ui-design | 설계 | ui-design.md | design-writer | always | never | 승인만 (`none`) | — | — | — | — | 예 | — | — | — | U | design | — | approach | between |
 | design | 설계 | design.md | design-writer | always | never | 승인만 (`none`) | — | — | — | — | 예 | — | — | — | S | implementation, fe-implementation, be-implementation, probe, flow-verify, full-verify, wrap-up, deploy-plan | run_wide_wait, summary_wait, screen_order | approach | report |
 | probe | 설계 | probe.md | infra-writer, code-writer | always | never | 단계 (`by_decide`) | 실행승인, 실행, 기록, 결과승인, 끝 | — | — | — | — | — | — | — | P | — | stage_rule, exec_points, default_cwd, notify_gate, judge_plan | command | stage |

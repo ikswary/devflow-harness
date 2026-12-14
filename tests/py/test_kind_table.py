@@ -37,6 +37,7 @@ EXPECTED = {
     "brief":          ("기획",     "늘",        "—", ASK_ONLY,    "—",           "—", "—", "—", "B"),
     "req-overview":   ("요구사항", "늘",        "—", ASK_ONLY,    "—",           "—", "—", "—", "Q"),
     "req-detail":     ("요구사항", "늘",        "—", ASK_ONLY,    "—",           "—", "—", "—", "Q"),
+    "generic-doc":    ("기본형",   "늘",        "—", ASK_ONLY,    "—",           "—", "—", "—", "N"),
     "infra-design":   ("설계",     "늘",        "—", ASK_ONLY,    "—",           "—", "—", "—", "I"),
     "root-cause":     ("원인 분석", "늘",       "늘", ASK_ONLY,   "—",           "예", "—", "—", "C"),
     "ui-design":      ("설계",     "늘",        "—", ASK_ONLY,    "—",           "—", "—", "—", "U"),
@@ -68,9 +69,9 @@ BRANCH_LINE = "- 2026-10-15 10:00:00 | 브랜치 판정 | 실행승인:1 | {} | 
 CONFLICT_EXEC = BRANCH_LINE.format("충돌")
 
 
-def test_expected_table_covers_the_twenty_one_kinds():
-    # 기대 데이터가 21행이고, 스크립트가 아는 kind 집합(블록 표·글자 표)과 같다
-    assert len(EXPECTED) == 21
+def test_expected_table_covers_the_twenty_two_kinds():
+    # 기대 데이터가 22행이고, 스크립트가 아는 kind 집합(블록 표·글자 표)과 같다
+    assert len(EXPECTED) == 22
     assert set(EXPECTED) == set(kinds.KINDS)
 
 

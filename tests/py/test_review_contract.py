@@ -57,7 +57,7 @@ EXPECTED = {
     "implementation": "behavior", "fe-implementation": "behavior", "be-implementation": "behavior", "fix": "behavior",
     "flow-verify": "behavior+risk", "reverify": "risk", "full-verify": "risk",
     "merge": "command", "probe": "command", "deploy-plan": "command", "deploy-exec": "command", "wrap-up": "command+run",
-    "change": "",
+    "change": "", "generic-doc": "approach",
 }
 
 

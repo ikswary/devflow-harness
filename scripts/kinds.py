@@ -59,7 +59,7 @@ KINDS = {
     "question": Kind(
         "질문", "question.md", ("requirements-writer", "cause-writer", "design-writer"), "always", "never",
         "all_cells", None, False, False, False, True, False, False, False, "Q",
-        ("req-overview", "root-cause", "design"), ()),
+        ("req-overview", "root-cause", "design", "generic-doc"), ()),
     "brief": Kind(
         "기획", "brief.md", ("requirements-writer",), "always", "never",
         "none", None, False, False, False, True, False, False, False, "B",
@@ -81,6 +81,10 @@ KINDS = {
         "none", None, True, False, False, False, False, False, False, "C",
         ("implementation", "fe-implementation", "be-implementation", "flow-verify", "wrap-up", "design"),
         ("code_dir_writes", "repro_patch")),
+    "generic-doc": Kind(
+        "기본형", "generic-doc.md", ("requirements-writer", "cause-writer", "design-writer"), "always", "never",
+        "none", None, False, False, False, False, False, False, False, "N",
+        (), ("row_criteria",)),
     "ui-design": Kind(
         "설계", "ui-design.md", ("design-writer",), "always", "never",
         "none", None, False, False, False, True, False, False, False, "U",
@@ -145,7 +149,7 @@ KINDS = {
 }
 
 _REVIEW = {"question": "scope", "brief": "scope", "req-overview": "scope", "req-detail": "scope",
-           "infra-design": "approach", "root-cause": "approach", "ui-design": "approach", "design": "approach",
+           "infra-design": "approach", "root-cause": "approach", "ui-design": "approach", "design": "approach", "generic-doc": "approach",
            "probe": "command", "implementation": "behavior", "fe-implementation": "behavior", "be-implementation": "behavior",
            "fix": "behavior", "flow-verify": "behavior+risk", "reverify": "risk", "merge": "command", "full-verify": "risk",
            "wrap-up": "command+run", "deploy-plan": "command", "deploy-exec": "command"}
@@ -153,6 +157,7 @@ _REVIEW = {"question": "scope", "brief": "scope", "req-overview": "scope", "req-
 # 구현이 모두 끝날 때의 묶음 보고(flow_review)이고 구현 task 자체는 경계 사이다. 단계 kind는 명령 승인(7판 4.4)을 단계마다 묻는다
 _BOUNDARY = {"question": "report", "req-overview": "report", "brief": "report", "req-detail": "report",
              "root-cause": "report", "design": "report", "flow-verify": "report", "deploy-plan": "report",
+             "generic-doc": "report",
              "probe": "stage", "merge": "stage", "wrap-up": "stage", "deploy-exec": "stage"}
 KINDS = {name: k._replace(review=_REVIEW.get(name, ""), boundary=_BOUNDARY.get(name, "between")) for name, k in KINDS.items()}
 BOUNDARY_KINDS = frozenset(n for n, k in KINDS.items() if k.boundary == "report")
@@ -165,7 +170,7 @@ DEPLOY_EXEC_KINDS = ("deploy-exec",)
 # 경계 보고 머리의 경계 이름(사람의 말, 7판 규칙 4.1)
 BOUNDARY_LABELS = {"question": "요구사항 → 설계", "req-overview": "요구사항 → 설계", "brief": "요구사항 → 설계",
                    "req-detail": "요구사항 → 설계", "root-cause": "원인 찾기 → 고치기", "design": "설계 → 만들기",
-                   "flow-verify": "다시 확인 → 마무리", "deploy-plan": "배포"}
+                   "flow-verify": "다시 확인 → 마무리", "deploy-plan": "배포", "generic-doc": "조사 → 보고"}
 
 # 사람이 정하는 것(설계 7.6절). 화면 머리 `정하는 것:` 줄이다
 DECIDES = {"question": "이 선택지 가운데 무엇인가", "req-overview": "이 범위와 묶음 나눔이 원하는 일의 경계인가",
@@ -176,7 +181,7 @@ DECIDES = {"question": "이 선택지 가운데 무엇인가", "req-overview": "
            "be-implementation": "이 구조 판단의 코드를 받아들이는가", "fe-implementation": "이 구조 판단의 코드를 받아들이는가, 화면이 맞는가",
            "fix": "지적대로 고쳤는가", "flow-verify": "의도대로 동작하는가, 남은 위험을 받아들이는가",
            "reverify": "고친 것을 받아들이는가", "full-verify": "남은 위험을 받아들이는가",
-           "deploy-plan": "이 배포를 해도 되는가"}
+           "deploy-plan": "이 배포를 해도 되는가", "generic-doc": "이 보고를 받아들이는가"}
 RUN_WIDE_DECIDES = "흐름 나눔과 겹침, 전·후 명령을 받아들이는가"   # 머리 키 `run_wide`인 설계와 그 고친 판
 # 변경 task는 고치는 정본으로 가른다(앞선 접두어가 먼저). 빈 접두어가 기본이다
 CHANGE_DECIDES = (("spec/", "이 변경이 내 답을 맞게 옮겼는가"), ("ui/", DECIDES["ui-design"]),
@@ -398,6 +403,8 @@ NOTIFY_KINDS = NOTIFY_BY_DECIDE_KINDS | kinds_where(notify="all_cells") | kinds_
 NEVER_NOTIFY_KINDS = kinds_where(notify="never")
 CODE_WRITER_KINDS = kinds_where(writers=lambda w: "code-writer" in w, writes_code_dir=True)
 REPRO_PATCH_KINDS = kinds_where(engine_hooks=lambda h: "repro_patch" in h)
+# 완료 기준을 kind 정의가 아니라 행의 「판정 기준」이 정하는 kind. 그 행을 낸 task의 승인 화면에 기준을 싣는다(screen.py)
+ROW_CRITERIA_KINDS = kinds_where(engine_hooks=lambda h: "row_criteria" in h)
 
 SCRIPT_KEYS = frozenset(k for k, fill, _ in TASK_KEYS if fill in ("script", "engine"))
 ENGINE_KEYS = frozenset(_ENGINE)

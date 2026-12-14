@@ -23,7 +23,7 @@
 질문 task는 물을 것이 없으면 작성자가 「정해 주실 것」을 `- 없음`으로 두고 "물을 것이 없다"고 반환하며, 네 칸(정해 주실 것·하실 일·알릴 것·확인 안 된 것)이 모두 `- 없음`이고 통과 못 한 기준·판정불가가 없으면(`screen.py` "알림 조건: 충족") 알림으로 지나가고 메인이 본 task를 시작한다. [RP-09]
 
 ## 자식 목록
-자식 kind: `req-overview`, `root-cause`, `design`
+자식 kind: `req-overview`, `root-cause`, `design`, `generic-doc`
 
 본 task 하나(`kind`는 `req-overview`, `root-cause`, `design` 가운데 시작 task 표가 정한 것). 범위는 요청 원문, 판정 기준은 해당 task 정의의 「자체 검증」.
 

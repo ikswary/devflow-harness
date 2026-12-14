@@ -2,6 +2,7 @@
 
 - `question` → `req-overview`
 - `question` → `root-cause`
+- `question` → `generic-doc`
 - `question` → `design`
 - `brief` → `req-detail`
 - `brief` → `ui-design`

@@ -40,7 +40,7 @@ def ask(text, why, breaks="있음 지금 깨짐"):
 
 def test_boundary_list_follows_the_rules():
     assert kinds.BOUNDARY_KINDS == {"question", "req-overview", "brief", "req-detail", "root-cause", "design",
-                                    "flow-verify", "deploy-plan"}
+                                    "flow-verify", "deploy-plan", "generic-doc"}
     assert {n for n, k in kinds.KINDS.items() if k.boundary == "stage"} == set(kinds.STAGE_KINDS)
     assert kinds.BETWEEN_KINDS == set(kinds.KINDS) - kinds.BOUNDARY_KINDS - set(kinds.STAGE_KINDS)
     assert {"implementation", "fix", "ui-design", "infra-design", "change", "reverify"} <= kinds.BETWEEN_KINDS
