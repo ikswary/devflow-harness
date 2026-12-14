@@ -806,7 +806,7 @@ def branch_question(t, screen, result_text):
 
 def shown_answer(t, head, allowed=None):
     """남긴 화면(screen-shown.md)에서 글이 head로 시작하는 질문 하나에 사람이 답한 값. 승인 기록의 원문을 그 화면으로 다시 푼다
-    (--answer와 같은 풀이. 가장 늦은 답이 이긴다). 지점이 `승인`인 사람의 답만 읽고, 다시 물은 task는 그 뒤의 답만 읽는다.
+    (--answer와 같은 풀이. 가장 늦은 답이 이긴다). 사람이 화면 전체에 한 답만 읽고(알림·점검 확인·한 지점의 답·위임 줄은 뺀다), 다시 물은 task는 그 뒤의 답만 읽는다.
     allowed가 없으면 그 질문 첫 줄의 선택지 글자만 받는다.
     (값, "") 또는 (None, 읽지 못한 까닭)."""
     path = os.path.join(t["_dir"], "screen-shown.md")
@@ -821,11 +821,18 @@ def shown_answer(t, head, allowed=None):
     number, first = found[0]
     values = set(allowed or CHOICE_LETTER.findall(first))
     asked = str(t.get("approval_requested", "") or "").strip()   # 마지막으로 `승인대기`가 된 때. 그 앞의 답은 옛 화면의 답이다
-    for line in reversed(devflow_lib.record_lines(t)):
-        fields = devflow_lib.record_fields(line)
-        if len(fields) < 2 or fields[1] != "승인" or delegation.is_delegated_line(line) or (asked and fields[0] < asked):
-            continue
-        quoted = re.search(r'"([^"]+)"', line)
+    entries = []   # 승인 기록의 한 줄씩. 여러 줄로 적힌 원문은 `- ` 줄에 이어 붙인다(답의 줄바꿈은 조각을 가른다)
+    for raw in t["_sections"].get("승인 기록", "").splitlines():
+        if raw.strip().startswith("- "):
+            entries.append(raw.strip())
+        elif entries and raw.strip():
+            entries[-1] += "\n" + raw.strip()
+    for line in reversed(entries):
+        fields = devflow_lib.record_fields(line.split("\n")[0])
+        if len(fields) < 2 or fields[1] in ("알림", "점검 확인") or fields[1].startswith(devflow_lib.PARTIAL_POINTS) \
+                or delegation.is_delegated_line(line.split("\n")[0]) or (asked and fields[0] < asked):
+            continue   # 지점은 메인이 고른다(approval.md). 답이 없는 줄과 한 지점의 답, 위임으로 닫은 줄만 뺀다
+        quoted = re.search(r'"([^"]+)"', line, re.S)
         for got in (resolve_answer(shown, t["id"], quoted.group(1)) or []) if quoted else []:
             hit = re.match(r"^항목 ([\d, ]+): \(?([가-힣]+)\)?(?= \||$)", got)
             if hit and number in [int(x) for x in hit.group(1).split(",")] and hit.group(2) in values:
@@ -2261,6 +2268,11 @@ def show(argv):
         print("\n".join(main_lines))
     print("counts: n_decide={n_decide} n_todo={n_todo} n_notify={n_notify} n_unverified={n_unverified} n_children={kids}".format(
         kids=len(kids), **counts))
+    import child_rows
+    asked_print = child_rows.asked_rows(child_rows.parse_children(devflow_lib.read_text(os.path.join(t["_dir"], "result.md")))[1]) \
+        if os.path.isfile(os.path.join(t["_dir"], "result.md")) else ""
+    if asked_print:   # 자식 만들기가 이 값으로, 물은 뒤에 선택지 행·판정 기준이 바뀌었는지 본다
+        print(child_rows.ASKED_ROWS_LINE + asked_print)
     if b["unparsed"]:
         print()
         print("! `- ` 항목으로 세지 못한 칸: {} (작성자에게 `- ` 항목으로 고치게 한다. 그 전에는 알림 불가)".format(", ".join(b["unparsed"])))

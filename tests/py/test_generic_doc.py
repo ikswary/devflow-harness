@@ -145,3 +145,61 @@ def test_two_generic_rows_with_a_shared_title_prefix_are_told_apart(run_dir):
     t = run_dir.tasks()["T001"]
     assert screen.row_criteria_answer(t, "시험이 느린 곳 조사")[0] == "예"
     assert screen.row_criteria_answer(t, "시험이 느린 곳 조사: 둘째")[0] == "아니오"
+
+
+# ---------------------------------------------------------------- 독립 검토에서 나온 우회
+
+def test_criteria_changed_after_the_person_accepted_them_are_refused(run_dir):
+    asked(run_dir, "1 예, 진행")
+    run_dir.result("T001", result() + ROW.split("#### 판정 기준")[0] + "#### 판정 기준\n1. 보고서가 있다\n")
+    p = run_script("spawn_children", run_dir.path, "T001")
+    assert p.returncode == 3 and "물은 뒤" in p.output, p.output
+    assert list(run_dir.tasks()) == ["T001"]
+
+
+def test_generic_criteria_are_amended_only_by_the_person(run_dir, tmp_path):
+    asked(run_dir, "1 예, 진행")
+    assert run_script("spawn_children", run_dir.path, "T001").returncode == 0
+    new = tmp_path / "new.md"
+    new.write_text("1. 보고서가 있다\n", encoding="utf-8")
+    p = run_script("task_set", run_dir.path, "T002", "--amend-criteria", str(new), "--source", "작성자 이상 신호")
+    assert p.returncode == 3 and "사용자 답" in p.output, p.output
+    assert "잰 시간과 잰 명령" in run_dir.tasks()["T002"]["_sections"]["판정 기준"]
+
+
+def test_an_approval_recorded_under_another_point_still_counts(run_dir):
+    # 승인 기록의 지점은 메인이 고른다(approval.md). 사람의 답 `예`가 있으면 된다
+    run_dir.task("T001", "질문", kind="question", block="질문", status="승인대기", **V130)
+    run_dir.result("T001", result() + ROW)
+    judged(run_dir)
+    assert run_script("screen", run_dir.path, "T001", "--save").returncode == 0
+    assert run_script("task_set", run_dir.path, "T001", "--status", "완료", "--record", "경계 보고|승인|1 예, 진행").returncode == 0
+    assert run_script("spawn_children", run_dir.path, "T001").returncode == 0
+
+
+def test_generic_row_is_made_only_under_the_parent_the_registry_names(run_dir):
+    run_dir.task("T001", "설계", kind="design", block="설계", status="승인대기", **V130)
+    run_dir.result("T001", result() + ROW)
+    judged(run_dir)
+    assert run_script("screen", run_dir.path, "T001", "--save").returncode == 0
+    assert run_script("task_set", run_dir.path, "T001", "--status", "완료", "--record", "승인|승인|1 예, 진행").returncode == 0
+    p = run_script("spawn_children", run_dir.path, "T001")
+    assert p.returncode == 3 and "등록표" in p.output, p.output
+
+
+def test_a_backlogged_generic_task_starts_in_a_new_run_with_its_accepted_criteria(run_dir, tmp_path):
+    import conftest
+    from conftest import write
+    asked(run_dir, "1 예, 진행")
+    assert run_script("spawn_children", run_dir.path, "T001").returncode == 0
+    assert run_script("task_set", run_dir.path, "T002", "--status", "백로그", "--reason", "다음 실행에서").returncode == 0
+    nxt = conftest.RunDir(run_dir.path.parent / "next")
+    write(nxt.path / "recon.md", "# 정찰\n")
+    same, other = tmp_path / "same.md", tmp_path / "other.md"
+    same.write_text("## 범위\n전체 시험이 느린 곳. 코드는 고치지 않는다.\n\n## 판정 기준\n1. 느린 곳 상위 목록마다 잰 시간과 잰 명령이 있다\n2. 저장소 변경이 없다\n", encoding="utf-8")
+    other.write_text("## 범위\n조사\n\n## 판정 기준\n1. 보고서가 있다\n", encoding="utf-8")
+    origin = str(run_dir.task_dir("T002"))
+    p = run_script("task_set", nxt.path, "new", "--kind", "generic-doc", "--title", "시험이 느린 곳 조사", "--body-from", str(other), "--origin", origin)
+    assert p.returncode == 3 and "판정 기준" in p.output, p.output
+    p = run_script("task_set", nxt.path, "new", "--kind", "generic-doc", "--title", "시험이 느린 곳 조사", "--body-from", str(same), "--origin", origin)
+    assert p.returncode == 0, p.output

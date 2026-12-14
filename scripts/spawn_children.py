@@ -34,12 +34,14 @@
 - 수정 세대: 부모가 재검증이면 수정 행의 `fix_generation`은 그 재검증이 의존하는 수정의 최대 세대 + 1(흐름별·전체 검증은 0).
   run.md 「이번 실행의 값」 수정 세대 상한 이상이면 만들지 않고 종료 코드 3. --over-cap이면 만들고, --over-cap 백로그면
   수정·재검증 행을 `백로그`로 만든다. 상한에 닿지 않았는데 --over-cap을 주면 종료 코드 3.
-- 본 task 하나(등록표 `ONE_MAIN_CHILD_KINDS`의 부모, 지금은 질문 task): 바로 도는 행(백로그·고르지 않은 안 밖)과 그 부모가
+- 본 task 하나(등록표 `ONE_MAIN_CHILD_KINDS`의 부모, 지금은 질문 task. 1.3.1부터 시작한 부모만): 바로 도는 행(백로그·고르지 않은 안 밖)과 그 부모가
   이미 낸 본 task(보류·백로그로 닫힌 것 밖)를 더해 둘 이상이면 거부(종료 코드 3). 안을 바꿔 다시 불러도 같다. 시작 task가 다른
   부분은 `- option:`으로 묶어 한 부분만 만들고 나머지는 그 안의 `[백로그]` 행으로 둔다.
 - 갈림길(본 task 하나인 부모가 낸 `- option:` 행): 묶음은 하나만, --backlog-option은 받지 않는다(미룰 부분은 `[백로그]` 행).
   --option은 사람이 고른 안이어야 한다: 남긴 화면(screen-shown.md)의 `[갈림길]` 질문에 승인 기록 원문이 답한 글자가 안이고,
   그 글자의 행이 없으면 `묶음/없음`이다. 다르거나 원문에서 읽지 못하면 거부(종료 코드 3).
+- 물은 행: 갈림길과 행 기준 kind의 행은 사람이 본 그대로만 만든다. 화면이 남긴 `물은 행:` 값(child_rows.asked_rows:
+  선택지 행의 제목·kind·안, 행 기준 kind 행의 제목·판정 기준)이 지금의 자식 목록과 다르면 거부(종료 코드 3).
 - 다시 돌리기: 이 부모 아래 같은 제목의 자식이 이미 있으면 그 행은 만들지 않고 `이미 있음` 줄을 찍는다(--replace 밖).
   끊긴 뒤 다시 돌리면 남은 행만 생긴다.
 - 행 기준 kind(등록표 `ROW_CRITERIA_KINDS`)의 행: 부모가 승인(`approval_mode: 승인`)으로 `완료`된 뒤에만 만든다. 그 승인 화면이
@@ -57,7 +59,8 @@ from datetime import datetime
 import devflow_lib
 import kinds
 import slots
-from child_rows import OPTION_RE, parse_children, parked, row_options, split_list   # 행 읽기(screen.py와 함께 쓴다)
+from child_rows import (BRANCH_WITHOUT_OPTIONS, OPTION_RE, asked_rows, backlog_row, main_row_problems, parse_children, parked, row_options, shown_asked_rows,   # 행 읽기(screen.py와 함께 쓴다)
+                        split_list, title_key)
 
 ONE_MAIN_CHILD = ("본 task는 하나: 바로 도는 본 task가 {}개({}) — 시작 task가 다른 부분을 한 실행에 섞지 않는다(마무리·전체 검증의 주인이 갈린다). "
                   "행에 `- option:`을 달아 이번 실행의 한 부분만 --option으로 고르고, 뒤로 미루는 부분은 그 안에 `[백로그]` 행으로 쓴다. "
@@ -67,9 +70,34 @@ BRANCH_NO_BACKLOG = ("--backlog-option은 본 task의 선택지에 쓰지 않는
                      "뒤로 미룰 부분은 이번 실행의 안에 `[백로그]` 행으로 쓴다")
 BRANCH_UNREAD = "고른 안을 승인 원문에서 읽지 못함: {} — 화면을 `screen.py … --save`로 남기고 답 원문(`1나`처럼 질문 번호와 글자)을 --record로 적은 뒤 만든다"
 BRANCH_MISMATCH = "승인 원문의 답은 ({})이다 — --option {}로 넘긴다(받은 값: {})"
+ROWS_CHANGED = ("물은 뒤에 선택지 행이나 판정 기준이 바뀜(남긴 화면의 값 {}, 지금 {}) — 사람이 본 행으로만 만든다. 행을 물은 때의 것으로 "
+                "되돌리거나, 바꿔야 하면 다시 묻는다(`task_set.py … --status 승인대기 --unlisted \"행이 바뀌어 다시 물음\"` 뒤 `screen.py … --save`)")
+ROW_CRITERIA_PARENT = "{}: 이 kind의 행은 등록표가 정한 부모에서만 만든다({}의 자식 kind가 아님)"
 ALREADY_MADE = "이미 있음: {} {} — 같은 제목의 자식이 있어 만들지 않는다(머리 파일이 원천이다)"
 ROW_CRITERIA_UNAPPROVED = "{}: 이 행은 판정 기준을 사용자가 받아들인 뒤에만 만든다 — 부모 {}가 승인으로 `완료`되어야 한다(지금 {}{})"
 ROW_CRITERIA_UNANSWERED = "{}: 판정 기준을 받아들인 답(`예`)이 승인 원문에 없음({}) — 화면의 `[기본형 판정 기준]` 질문에 `예`로 답한 원문이 있어야 만든다"
+
+
+def one_main_parent(t):
+    """본 task를 하나만 내는 규칙이 걸리는 task인가. 1.3.1 앞에 시작한 것은 시작 때의 규칙으로 끝낸다."""
+    return bool(t) and t.get("kind") in kinds.ONE_MAIN_CHILD_KINDS \
+        and devflow_lib.version_at_least(t.get("started_version", ""), devflow_lib.RULES_V131)
+
+
+def main_child_problem(tasks, parent_id, kind, title, self_id=None, by_rows=True):
+    """`spawn_children.py` 밖의 길(new, 머리 키 parent, 닫힌 task 되살리기)로 본 task를 더할 수 없는 까닭. 없으면 빈 글.
+    by_rows: 그 부모가 선택지 행을 냈으면 고른 안으로만 만든다(이미 만든 task를 되살릴 때는 보지 않는다)."""
+    above = tasks.get(parent_id)
+    if not above or above.get("kind") not in kinds.ONE_MAIN_CHILD_KINDS or kind not in kinds.KINDS[above["kind"]].children:
+        return ""
+    have = [i for i in main_children(tasks, above) if i != self_id] if one_main_parent(above) else []
+    if have:
+        return ONE_MAIN_CHILD.format(1 + len(have), ", ".join([str(title)] + ["이미 만든 " + i for i in have]))
+    result_md = os.path.join(above["_dir"], "result.md")
+    rows = parse_children(devflow_lib.read_text(result_md))[1] if os.path.isfile(result_md) else []
+    if by_rows and any(row_options(c) for c in rows):
+        return "{}는 선택지 행을 냈다 — 본 task는 `spawn_children.py … --option`으로만 만든다(승인 원문의 답과 대조한다)".format(above["id"])
+    return ""
 
 
 def main_children(tasks, parent):
@@ -363,16 +391,21 @@ def main(argv):
     def idle(c):   # 바로 돌지 않는 행: [백로그]·옛 [안 …] 행과 --backlog-option으로 백로그에 둘 행
         return parked(c) or c["title"] in shelved
     # 다시 돌려도 둘이 되지 않는다: 이 부모 아래 같은 제목의 자식이 있으면 그 행은 건너뛴다(끊긴 뒤 이어 만들 때도 같다)
-    made = {} if replace else {str(o.get("title", "")).strip(): o["id"] for o in tasks.values() if o.get("parent") == parent_id}
+    # 제목은 머리 파일이 되읽는 꼴로 견준다(대괄호로 싸인 제목, ` #`가 든 제목)
+    made_keys = {} if replace else {str(o.get("title", "")): o["id"] for o in tasks.values() if o.get("parent") == parent_id}
+    made = {c["title"]: made_keys[title_key(c["title"])] for c in rows if title_key(c["title"]) in made_keys}
     already = [c for c in rows if c["title"] in made]
     listed = rows   # 목록의 차례 그대로(이미 만든 행 포함). 같은 흐름 코드 행의 자동 의존이 이 차례를 본다
     rows = [c for c in rows if c["title"] not in made]
+    one_main = one_main_parent(parent)
+    shown_path = os.path.join(parent["_dir"], "screen-shown.md")
+    seen = shown_asked_rows(devflow_lib.read_text(shown_path)) if os.path.isfile(shown_path) else None
     groups = {}
     for c in children:
         for o in row_options(c):
             if OPTION_RE.match(o):
                 groups.setdefault(o.split("/", 1)[0], set()).add(o.split("/", 1)[1])
-    if parent.get("kind") in kinds.ONE_MAIN_CHILD_KINDS and groups:
+    if parent.get("kind") in kinds.ONE_MAIN_CHILD_KINDS and groups:   # 갈림길은 새로 생긴 꼴이라 시작 판본을 가리지 않는다
         # 갈림길: 사람이 고른 안으로만 만든다. 남긴 화면의 `[갈림길]` 질문에 답한 글자가 곧 안이고, 그 글자의 행이 없으면 `없음`이다
         import screen
         got = split_list(opt("--option")) if "--option" in argv else []
@@ -388,14 +421,25 @@ def main(argv):
                 problems.append(BRANCH_UNREAD.format(why))
             elif got != [want]:
                 problems.append(BRANCH_MISMATCH.format(letter, want, ", ".join(got) or "없음"))
-    live = [c["title"] for c in rows if not idle(c)]
-    if parent.get("kind") in kinds.ONE_MAIN_CHILD_KINDS:
+            elif seen != asked_rows(children):
+                problems.append(ROWS_CHANGED.format(seen or "없음", asked_rows(children)))
+    elif parent.get("kind") in kinds.ONE_MAIN_CHILD_KINDS:
+        # 안 없는 행뿐인데 `[갈림길]` 질문이 있으면 답과 상관없이 그 행이 생긴다(넘길 때의 점검과 같은 것을 다시 본다)
+        cell = devflow_lib.sections(devflow_lib.sections(devflow_lib.read_text(result_md), level=2).get("승인 화면", ""), level=3)
+        problems.extend(p for p in main_row_problems(children, cell.get("정해 주실 것", ""), count=False) if p == BRANCH_WITHOUT_OPTIONS)
+    # 옛 `[안 …]` 제목 행은 option 키가 없으면 전부 `대기`로 생기므로 바로 도는 행으로 센다
+    live = [c["title"] for c in rows if not (backlog_row(c) or c["title"] in shelved)]
+    if one_main:
         have = ["이미 만든 " + i for i in main_children(tasks, parent)] if live else []
         if len(live) + len(have) > 1:
             problems.append(ONE_MAIN_CHILD.format(len(live) + len(have), ", ".join(live + have)))
-    approved = parent.get("status") == kinds.DONE and str(parent.get("approval_mode", "")).strip() == "승인"
+    # 지점은 메인이 고르므로(approval.md) approval_mode가 비어도 된다. 알림으로 지나간 것만 아니면 되고, 답 `예`는 아래에서 읽는다
+    approved = parent.get("status") == kinds.DONE and str(parent.get("approval_mode", "")).strip() != "알림"
     for c in rows:
-        if c["meta"].get("kind") in kinds.ROW_CRITERIA_KINDS and not approved:
+        if c["meta"].get("kind") in kinds.ROW_CRITERIA_KINDS \
+                and not (parent.get("kind") in kinds.KINDS and c["meta"]["kind"] in kinds.KINDS[parent["kind"]].children):
+            problems.append(ROW_CRITERIA_PARENT.format(c["title"], parent.get("kind")))
+        elif c["meta"].get("kind") in kinds.ROW_CRITERIA_KINDS and not approved:
             mode = str(parent.get("approval_mode", "")).strip()
             problems.append(ROW_CRITERIA_UNAPPROVED.format(c["title"], parent_id, parent.get("status", ""), ", " + mode if mode else ""))
         elif c["meta"].get("kind") in kinds.ROW_CRITERIA_KINDS:
@@ -403,6 +447,8 @@ def main(argv):
             said, why = screen.row_criteria_answer(parent, c["title"])
             if said != "예":
                 problems.append(ROW_CRITERIA_UNANSWERED.format(c["title"], "답: " + said if said else why))
+            elif seen != asked_rows(children) and ROWS_CHANGED.format(seen or "없음", asked_rows(children)) not in problems:
+                problems.append(ROWS_CHANGED.format(seen or "없음", asked_rows(children)))
     if replace and parent.get("kind") != "change":
         problems.append("--replace는 변경 task의 자식 목록에만({}는 {})".format(parent_id, parent.get("kind")))
     pairs = pair_rows(tasks, parent_id, rows, problems) if replace else {}

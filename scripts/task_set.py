@@ -107,7 +107,8 @@
 전이표(합치기·마무리·배포 실행은 kind로 열고, rules 2 이상으로 시작한 것은 stage로 좁힌다)
   대기→진행 / 진행→자체검증                         조건 없음
   자체검증→진행                                     --archive-judge(재시도)
-  자체검증→승인대기                                 필요한 판정이 있음
+  자체검증→승인대기                                 필요한 판정이 있음. 본 task를 하나만 내는 kind(질문 task)는 →승인대기·→완료 앞에
+                                                     자식 목록의 꼴(본 task 하나, 갈림길 묶음 하나, 갈림길 질문에 선택지 행)
   자체검증→완료                                     --record(알림·승인) + 필요한 판정. kind가 알림 가능 종류이거나
                                                      합치기·마무리·배포 실행이거나 이미 승인 기록이 있음. 새 task의
                                                      알림 가능 종류는 screen.py 알림 조건 충족
@@ -245,9 +246,25 @@ def commit_first_problem(run_dir, t):
     return COMMIT_FIRST.format(t["id"])
 
 
+def main_rows_gate(t):
+    """본 task를 하나만 내는 task가 `자체검증`을 떠날 때: 자식 목록이 물어도 되는 꼴인지. 닫은 뒤에야 자식 만들기가 거부하면
+    되돌릴 길이 없다(완료→승인대기는 전이표에 없다). 문제가 없으면 None."""
+    import child_rows
+    import spawn_children
+    path = os.path.join(t["_dir"], "result.md")
+    if t.get("kind") not in kinds.ONE_MAIN_CHILD_KINDS or not os.path.isfile(path):
+        return None
+    text = devflow_lib.read_text(path)
+    cell = devflow_lib.sections(devflow_lib.sections(text, level=2).get("승인 화면", ""), level=3).get("정해 주실 것", "")
+    found = child_rows.main_row_problems(child_rows.parse_children(text)[1], cell, count=spawn_children.one_main_parent(t))
+    return "자식 목록을 고친 뒤에 넘긴다(작성자에게 「자식 목록」을 고치게 한다): " + " / ".join(found) if found else None
+
+
 def check_transition(run_dir, t, old, new, ctx):
     """허용이면 None, 전이표에 없는 짝이면 Unlisted, 아니면 거부 이유(str)."""
     kind = t.get("kind", "")
+    if old == "자체검증" and new in ("승인대기", kinds.DONE) and main_rows_gate(t):
+        return main_rows_gate(t)
     rec, point = ctx["record"] is not None, (ctx["record"] or ("", "", ""))[0]
     reason = ctx["reason"]
 
@@ -362,6 +379,12 @@ def check_transition(run_dir, t, old, new, ctx):
             return "진행→완료는 --record와 함께"
         return judges() or stage_end()
     if pair in (("보류", "대기"), ("보류", "백로그")):
+        if rec and new == "대기":
+            import spawn_children
+            why = spawn_children.main_child_problem(devflow_lib.load_tasks(run_dir), str(t.get("parent", "") or ""), kind, t.get("title", ""),
+                                                    self_id=t["id"], by_rows=False)
+            if why:
+                return why
         return None if rec else "보류에서 나가는 전이는 --record(사용자 답)와 함께"
     if pair == ("대기", "백로그"):
         return None if (title_parked(t) or rec or reason) else "대기→백로그는 [백로그] 행이거나 --record·--reason과 함께"
@@ -1407,6 +1430,9 @@ def amend_check(t, path, source, tasks):
     src = (source or "").strip()
     if not src.startswith(("작성자 ", "판정자 ", "사용자 답 ")):
         raise Reject("출처는 `작성자 {이상 신호 위치}` / `판정자 {대안 문장 위치}` / `사용자 답 {task id} {승인 기록 시각}`")
+    if t.get("kind") in kinds.ROW_CRITERIA_KINDS and not src.startswith("사용자 답 "):
+        # 이 kind의 완료 기준은 사용자가 승인 화면에서 보고 받아들인 줄이 전부다
+        raise Reject("{}의 판정 기준은 `사용자 답 {{task id}} {{승인 기록 시각}}` 출처로만 고친다(사용자가 받아들인 기준이다. 이상 신호면 사용자에게 묻는다)".format(t.get("kind")))
     if src.startswith("사용자 답 "):
         parts = src.split()
         if len(parts) < 4 or parts[2] not in tasks:
@@ -1662,6 +1688,28 @@ def cmd_resume(run_dir, opts):
     return 0
 
 
+def inherited_criteria_problem(run_dir, kind, origin, body_from):
+    """행 기준 kind를 new로 만들 수 없는 까닭. origin이 같은 kind의 `백로그` task 폴더이고 「판정 기준」이 그 task의 것과 같으면 빈 글."""
+    origin = (origin or "").strip()
+    if not origin:
+        return "--origin 없음"
+    found = next((p for p in (origin, os.path.join(os.path.dirname(os.path.abspath(run_dir)), origin), os.path.join(run_dir, origin))
+                  if os.path.isfile(os.path.join(p, "task.md"))), None)
+    if not found:
+        return "origin이 task 폴더가 아님({})".format(origin)
+    meta_lines, text = devflow_lib.split_front_matter(devflow_lib.read_text(os.path.join(found, "task.md")))
+    meta = devflow_lib.parse_meta(meta_lines)
+    if meta.get("kind") != kind or meta.get("status") != "백로그":
+        return "origin의 task가 `백로그`인 {}가 아님({}, {})".format(kind, meta.get("kind"), meta.get("status"))
+
+    def lines(block):
+        return [l.strip() for l in (block or "").splitlines() if l.strip()]
+    new = devflow_lib.sections(devflow_lib.read_text(body_from), level=2).get("판정 기준", "") if body_from and os.path.isfile(body_from) else ""
+    if lines(new) != lines(devflow_lib.sections(text, level=2).get("판정 기준", "")):
+        return "「판정 기준」이 origin의 것과 다름(사용자가 받아들인 기준 그대로 옮긴다)"
+    return ""
+
+
 def cmd_new(run_dir, args, kv):
     import spawn_children
 
@@ -1698,21 +1746,18 @@ def cmd_new(run_dir, args, kv):
         print("모르는 kind: " + kind)
         return 3
     if kind in kinds.ROW_CRITERIA_KINDS:
-        # 완료 기준이 행의 「판정 기준」뿐인 kind: 그 행을 낸 task의 승인 화면이 기준을 실어 사용자가 본 뒤에만 생긴다
-        print("거부: {}는 new로 만들지 않는다 — 그 행을 낸 task가 승인된 뒤 spawn_children.py로만 만든다(사용자가 판정 기준을 보고 받아들여야 한다)".format(kind))
-        return 3
+        # 완료 기준이 행의 「판정 기준」뿐인 kind: 그 행을 낸 task의 승인 화면이 기준을 실어 사용자가 본 뒤에만 생긴다.
+        # 백로그로 미룬 것을 새 실행에서 받을 때만 new로 만들고, 기준은 받아들인 그대로여야 한다
+        why = inherited_criteria_problem(run_dir, kind, opt("--origin"), body_from)
+        if why:
+            print("거부: {}는 new로 만들지 않는다 — 그 행을 낸 task가 승인된 뒤 spawn_children.py로만 만든다(사용자가 판정 기준을 보고 받아들여야 한다). "
+                  "백로그로 미룬 것을 이어받을 때만 `--origin {{원래 task 폴더}}`로 만든다: {}".format(kind, why))
+            return 3
     tasks = devflow_lib.load_tasks(run_dir)
-    above = tasks.get(opt("--parent"))
-    if above and above.get("kind") in kinds.ONE_MAIN_CHILD_KINDS and kind in kinds.KINDS[above["kind"]].children:
-        have = spawn_children.main_children(tasks, above)
-        if have:
-            print("거부: " + spawn_children.ONE_MAIN_CHILD.format(1 + len(have), ", ".join([title] + ["이미 만든 " + i for i in have])))
-            return 3
-        rows = spawn_children.parse_children(devflow_lib.read_text(os.path.join(above["_dir"], "result.md")))[1] \
-            if os.path.isfile(os.path.join(above["_dir"], "result.md")) else []
-        if any(spawn_children.row_options(c) for c in rows):
-            print("거부: {}는 선택지 행을 냈다 — 본 task는 `spawn_children.py … --option`으로만 만든다(승인 원문의 답과 대조한다)".format(above["id"]))
-            return 3
+    why = spawn_children.main_child_problem(tasks, opt("--parent") or dict(kv).get("parent", ""), kind, title)
+    if why:
+        print("거부: " + why)
+        return 3
     body = place_body[0] if place_key else devflow_lib.sections(devflow_lib.read_text(body_from), level=2)
     if not body.get("범위") or not body.get("판정 기준"):
         print("--body-from 파일에 「범위」와 「판정 기준」 절이 있어야 함")
@@ -1927,6 +1972,12 @@ def main(argv):
                 and any(k == "commit" and not devflow_lib.parse_value(k, v) for k, v in kv):
             # 비우고 no_change를 적으면 코드가 있던 task가 메인의 말로 풀린다. 재시도와 치우기는 커밋을 비우지 않는다
             raise Reject("값이 있는 commit을 비우지 않는다. 커밋이 틀렸으면 맞는 값으로 고치고, 맞는 값을 찾지 못하면 `screen.py … --places --remeasure` 뒤에 사람에게 묻는다")
+        moved = next((v for k, v in kv if k == "parent"), None)
+        if moved is not None and moved != str(t.get("parent", "") or ""):
+            import spawn_children
+            why = spawn_children.main_child_problem(tasks, moved, t.get("kind"), t.get("title", ""), self_id=t["id"])
+            if why:
+                raise Reject(why)
         for k, v in kv:           # 같은 호출의 값(stage=끝, commit=…)을 전이 검사에 쓴다
             if k == "stage" and t.get("kind") in kinds.STAGE_KINDS and v and v not in kinds.stages_of(t.get("kind")) \
                     and (v not in kinds.OLD_STAGES.get(t.get("kind"), ())

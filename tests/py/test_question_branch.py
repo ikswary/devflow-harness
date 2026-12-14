@@ -7,7 +7,9 @@
 import kinds
 import screen
 from conftest import ROOT, run_script
-from test_boundary_report import V130, judged, result
+from test_boundary_report import V130 as OLD, judged, result
+
+V130 = {"started_version": "1.3.1", "rules": "2"}   # 본 task 하나와 갈림길은 1.3.1부터 시작한 질문 task에 건다
 
 
 def row(title, kind, option="", flow=""):
@@ -251,7 +253,8 @@ def test_a_row_added_later_still_waits_for_the_code_row_before_it(run_dir):
     run_dir.result("T001", result() + "\n## 자식 목록\n" + impl("구현 — a") + impl("구현 — b") + impl("구현 — c"))
     p = run_script("spawn_children", run_dir.path, "T001")
     assert p.returncode == 0, p.output
-    assert run_dir.tasks()["T004"]["depends_on"] == ["T003"], run_dir.tasks()["T004"]["depends_on"]
+    # 1.3.1 규칙: 「건드릴 파일」이 겹치는 앞 코드 행 모두(이미 만든 a, b)
+    assert run_dir.tasks()["T004"]["depends_on"] == ["T002", "T003"], run_dir.tasks()["T004"]["depends_on"]
 
 
 def test_delegation_never_closes_a_branch(run_dir):
@@ -291,3 +294,99 @@ def test_an_answer_given_before_the_task_was_asked_again_does_not_count(run_dir)
 def test_the_one_main_child_message_names_the_backlog_row_not_the_refused_option():
     import spawn_children
     assert "--backlog-option" not in spawn_children.ONE_MAIN_CHILD and "[백로그]" in spawn_children.ONE_MAIN_CHILD
+
+
+# ---------------------------------------------------------------- 독립 검토에서 나온 우회
+
+def test_rows_changed_after_the_person_answered_are_refused(run_dir):
+    question(run_dir, row(*BUG), row(*FEATURE), answer="1가, 진행")
+    swapped = row(BUG[0], BUG[1], "시작/나", BUG[3]) + row(FEATURE[0], FEATURE[1], "시작/가")   # 안의 표를 서로 바꿈
+    run_dir.result("T001", result(decide=TYPE) + "\n## 자식 목록\n" + swapped)
+    p = run_script("spawn_children", run_dir.path, "T001", "--option", "시작/가")
+    assert p.returncode == 3 and "물은 뒤" in p.output, p.output
+    assert made(run_dir) == {}
+
+
+def test_row_edits_that_do_not_touch_the_choice_are_still_taken(run_dir):
+    question(run_dir, row(*BUG), row(*FEATURE), answer="1가, 진행")
+    run_dir.result("T001", result(decide=TYPE) + "\n## 자식 목록\n" + row(*BUG).replace("요청 원문", "요청 원문(형식만 고침)") + row(*FEATURE))
+    assert run_script("spawn_children", run_dir.path, "T001", "--option", "시작/가").returncode == 0
+
+
+def test_a_branch_question_without_option_rows_is_stopped_before_asking(run_dir):
+    # (나)의 행을 쓰지 않는 갈림길이어도 (가)의 행에는 안을 단다. 안이 없으면 답과 상관없이 그 행이 생긴다
+    run_dir.task("T001", "질문", kind="question", block="질문", status="자체검증", **V130)
+    run_dir.result("T001", result(decide="- [갈림길] 고칠 코드가 없습니다. (가) 그대로 / (나) 배포만") + "\n## 자식 목록\n" + row("설계 — dev 배포", "design"))
+    judged(run_dir)
+    p = run_script("task_set", run_dir.path, "T001", "--status", "승인대기")
+    assert p.returncode == 3 and "- option:" in p.output, p.output
+
+
+def test_a_branch_item_written_after_the_check_still_makes_nothing(run_dir):
+    # 넘길 때의 점검을 지난 뒤에 `[갈림길]` 질문만 더해도 자식 만들기가 같은 것을 다시 본다
+    question(run_dir, row("설계 — dev 배포", "design"), answer="1나, 진행", decide="- [갈림길] 고칠 코드가 없습니다. (가) 그대로 / (나) 배포만")
+    p = run_script("spawn_children", run_dir.path, "T001")
+    assert p.returncode == 3 and "- option:" in p.output and made(run_dir) == {}, p.output
+
+
+def test_two_start_rows_are_stopped_before_the_task_is_closed(run_dir):
+    run_dir.task("T001", "질문", kind="question", block="질문", status="자체검증", **V130)
+    run_dir.result("T001", result() + "\n## 자식 목록\n" + row("요구사항 개요 — 열 추가", "req-overview") + row("원인 분석 — 날짜 밀림", "root-cause", flow="dryrun"))
+    judged(run_dir)
+    for args in (("--status", "승인대기"), ("--status", "완료", "--record", "알림|지나감|")):
+        p = run_script("task_set", run_dir.path, "T001", *args)
+        assert p.returncode == 3 and "본 task는 하나" in p.output, p.output
+
+
+def test_old_style_alternative_titles_count_as_start_rows(run_dir):
+    question(run_dir, row("[안 가] 요구사항 개요 — 열 추가", "req-overview"), row("[안 나] 원인 분석 — 날짜 밀림", "root-cause", flow="dryrun"))
+    p = run_script("spawn_children", run_dir.path, "T001")
+    assert p.returncode == 3 and "본 task는 하나" in p.output, p.output
+    assert made(run_dir) == {}
+
+
+def test_a_question_started_before_this_rule_keeps_its_old_rule(run_dir):
+    run_dir.task("T001", "질문", kind="question", block="질문", status="완료", approved="2026-12-14 10:00:00", **OLD)
+    run_dir.result("T001", result() + "\n## 자식 목록\n" + row("요구사항 개요 — 열 추가", "req-overview") + row("원인 분석 — 날짜 밀림", "root-cause", flow="dryrun"))
+    assert run_script("spawn_children", run_dir.path, "T001").returncode == 0
+
+
+def test_the_parent_key_cannot_carry_a_second_start_task(run_dir, tmp_path):
+    body = tmp_path / "body.md"
+    body.write_text("## 범위\n요청 ②\n\n## 판정 기준\n1. 자체 검증\n", encoding="utf-8")
+    question(run_dir, row("요구사항 개요 — 열 추가", "req-overview"))
+    assert run_script("spawn_children", run_dir.path, "T001").returncode == 0
+    p = run_script("task_set", run_dir.path, "new", "--kind", "root-cause", "--title", "원인 분석 — 날짜 밀림", "--flow", "dryrun",
+                   "--body-from", str(body), "parent=T001")
+    assert p.returncode == 3 and "본 task는 하나" in p.output, p.output
+    p = run_script("task_set", run_dir.path, "new", "--kind", "root-cause", "--title", "원인 분석 — 날짜 밀림", "--flow", "dryrun", "--body-from", str(body))
+    assert p.returncode == 0, p.output
+    p = run_script("task_set", run_dir.path, p.output.split()[-1], "parent=T001")
+    assert p.returncode == 3 and "본 task는 하나" in p.output, p.output
+
+
+def test_a_held_start_task_cannot_come_back_beside_its_replacement(run_dir):
+    question(run_dir, row("원인 분석 — 열이 안 나옴", "root-cause", flow="dryrun"))
+    assert run_script("spawn_children", run_dir.path, "T001").returncode == 0
+    assert run_script("task_set", run_dir.path, "T002", "--status", "보류", "--record", "보류|유형이 다름|새 기능이었다").returncode == 0
+    run_dir.result("T001", result() + "\n## 자식 목록\n" + row("요구사항 개요 — 결제 수단 열", "req-overview"))
+    assert run_script("spawn_children", run_dir.path, "T001").returncode == 0
+    p = run_script("task_set", run_dir.path, "T002", "--status", "대기", "--record", "승인|다시|다시 버그로")
+    assert p.returncode == 3 and "본 task는 하나" in p.output, p.output
+
+
+def test_an_answer_written_on_two_lines_is_read(run_dir):
+    question(run_dir, row(*BUG), row(*FEATURE), answer="1나\n진행")
+    p = run_script("spawn_children", run_dir.path, "T001", "--option", "시작/나")
+    assert p.returncode == 0, p.output
+
+
+def test_titles_the_head_file_stores_differently_are_not_made_twice(run_dir):
+    def impl(title):
+        return row(title, "implementation", flow="dryrun").replace("#### 판정 기준", "#### 건드릴 파일\n- a.py\n\n#### 판정 기준")
+    run_dir.task("T001", "설계", kind="design", block="설계", status="완료", approved="2026-12-14 10:00:00", **V130)
+    run_dir.result("T001", result() + "\n## 자식 목록\n" + impl("[백로그] 구현 [V-03]") + impl("구현 # 주석"))
+    assert run_script("spawn_children", run_dir.path, "T001").returncode == 0
+    n = len(run_dir.tasks())
+    p = run_script("spawn_children", run_dir.path, "T001")
+    assert p.returncode == 0 and len(run_dir.tasks()) == n and p.output.count("이미 있음") == 2, p.output
