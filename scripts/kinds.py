@@ -645,7 +645,8 @@ def main(argv):
     if argv == ["--md-write"]:
         write_md_files()
         return 0
-    sys.stderr.write(USAGE)
+    sys.stderr.buffer.write(USAGE.encode("utf-8"))   # 콘솔 인코딩이 한글을 담지 못해도 `--md`처럼 UTF-8로 낸다
+    sys.stderr.buffer.flush()
     return 2
 
 

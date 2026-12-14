@@ -196,8 +196,8 @@ def test_2b_detects_frame_and_formats_breaks():
     assert [w for w in ag_problems("run-judge", broken) if "차례" in w]
 
 
-def run_kinds(*args):
-    env = dict(os.environ, PYTHONDONTWRITEBYTECODE="1")
+def run_kinds(*args, **more):
+    env = dict(os.environ, PYTHONDONTWRITEBYTECODE="1", **more)
     return subprocess.run([sys.executable, "-B", str(SCRIPTS / "kinds.py")] + list(args), capture_output=True,
                           cwd=ROOT, env=env, timeout=60)
 
@@ -223,6 +223,13 @@ def test_3_no_argument_prints_usage_and_exits_2():
     proc = run_kinds()
     assert proc.returncode == 2
     assert proc.stdout == b""
+    assert "사용법: python3 scripts/kinds.py --md" in proc.stderr.decode("utf-8")
+
+
+def test_3_usage_is_utf8_whatever_the_console_encoding():
+    # 한글을 담지 못하는 콘솔 인코딩(Windows 러너의 cp1252)에서도 사용법은 UTF-8로 나간다(`--md` 출력과 같다)
+    proc = run_kinds(PYTHONIOENCODING="cp1252")
+    assert proc.returncode == 2
     assert "사용법: python3 scripts/kinds.py --md" in proc.stderr.decode("utf-8")
 
 
