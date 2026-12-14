@@ -2,7 +2,7 @@
 
 | kind | block | definition | writers | read_judge | run_judge | notify | stages | writes_code_dir | auto_depends_in_flow | needs_touch_files | writes_canon | readback | commit_required | verify_family | glyph | children | engine_hooks | review | boundary |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| question | 질문 | question.md | requirements-writer, cause-writer, design-writer | always | never | 네 칸 모두 0 (`all_cells`) | — | — | — | — | 예 | — | — | — | Q | req-overview, root-cause, design, generic-doc | — | scope | report |
+| question | 질문 | question.md | requirements-writer, cause-writer, design-writer | always | never | 네 칸 모두 0 (`all_cells`) | — | — | — | — | 예 | — | — | — | Q | req-overview, root-cause, design, generic-doc | one_main_child | scope | report |
 | brief | 기획 | brief.md | requirements-writer | always | never | 승인만 (`none`) | — | — | — | — | 예 | — | — | — | B | req-detail, ui-design, design | — | scope | report |
 | req-overview | 요구사항 | req-overview.md | requirements-writer | always | never | 승인만 (`none`) | — | — | — | — | 예 | — | — | — | Q | brief | — | scope | report |
 | req-detail | 요구사항 | req-detail.md | requirements-writer | always | never | 승인만 (`none`) | — | — | — | — | 예 | — | — | — | Q | design | block_summary | scope | report |

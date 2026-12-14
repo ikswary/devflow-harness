@@ -34,6 +34,8 @@
 - 수정 세대: 부모가 재검증이면 수정 행의 `fix_generation`은 그 재검증이 의존하는 수정의 최대 세대 + 1(흐름별·전체 검증은 0).
   run.md 「이번 실행의 값」 수정 세대 상한 이상이면 만들지 않고 종료 코드 3. --over-cap이면 만들고, --over-cap 백로그면
   수정·재검증 행을 `백로그`로 만든다. 상한에 닿지 않았는데 --over-cap을 주면 종료 코드 3.
+- 본 task 하나(등록표 `ONE_MAIN_CHILD_KINDS`의 부모, 지금은 질문 task): 바로 도는 행(백로그·고르지 않은 안 밖)이 둘 이상이면
+  거부(종료 코드 3). 시작 task가 다른 부분은 `- option:`으로 묶어 한 부분만 만들고 나머지는 --backlog-option으로 백로그에 둔다.
 - `kind: change` 행의 「건드릴 파일」에 정본(spec\\·ui\\·design\\, 고친 판 revised\\) 밖 경로가 있으면 거부(코드를 고치는 변경은 fix).
 
 종료 코드: 0 / 2 사용법(같은 옵션을 두 번 주면 2. 값은 쉼표로) / 3 거부(머리 파일을 만들지 않음)
@@ -48,6 +50,8 @@ import kinds
 import slots
 
 OPTION_RE = re.compile(r"^[^/\s,]+/[^/\s,]+$")
+ONE_MAIN_CHILD = ("본 task는 하나: 바로 도는 행이 {}개({}) — 시작 task가 다른 부분을 한 실행에 섞지 않는다(마무리·전체 검증의 주인이 갈린다). "
+                  "행에 `- option:`을 달고 이번 실행의 한 부분만 --option으로, 뒤로 미루는 부분은 --backlog-option으로 넘긴다")
 
 
 def parse_children(result_text):
@@ -378,6 +382,9 @@ def main(argv):
 
     def idle(c):   # 바로 돌지 않는 행: [백로그]·옛 [안 …] 행과 --backlog-option으로 백로그에 둘 행
         return parked(c) or c["title"] in shelved
+    live = [c["title"] for c in rows if not idle(c)]
+    if parent.get("kind") in kinds.ONE_MAIN_CHILD_KINDS and len(live) > 1:
+        problems.append(ONE_MAIN_CHILD.format(len(live), ", ".join(live)))
     if replace and parent.get("kind") != "change":
         problems.append("--replace는 변경 task의 자식 목록에만({}는 {})".format(parent_id, parent.get("kind")))
     pairs = pair_rows(tasks, parent_id, rows, problems) if replace else {}

@@ -18,7 +18,15 @@ import reading
 from conftest import ROOT
 
 # (행위자, 상한, 그때 값, 사유). 한도(reading.limit)를 넘겨야 할 때만, 사유와 함께. 1.3.1에서 기준선을 다시 잡으며 비움
-PENDING_OVER: list[tuple[str, int, int, str]] = []
+_BRANCH_NOTE = ("질문 task의 갈림길(유형이 다름·실행을 나눔·맞는 kind 없음): 모듈 「하는 일」 4, 「자체 검증」 4·5와 경우 파일 "
+                "`question/branch.md`(2,968바이트, 갈림길을 올릴 때만 읽지만 읽는 양은 경우 파일을 모두 센다). 사용자 결정(2026-12-14 \"1,3 진행\"). "
+                "다음 판에서 기준선을 다시 잡는다")
+PENDING_OVER: list[tuple[str, int, int, str]] = [
+    ("requirements-writer:question", 45302, 47503, _BRANCH_NOTE),
+    ("cause-writer:question", 59443, 60971, _BRANCH_NOTE),
+    ("design-writer:question", 54656, 56412, _BRANCH_NOTE),
+    ("read-judge:question", 53310, 55130, _BRANCH_NOTE),
+]
 
 AGENT_DIR = ROOT / "agents"
 KIND_DIR = ROOT / "references" / "kinds"
@@ -50,7 +58,7 @@ def test_pending_over_rows_are_baseline_rows_over_their_baseline():
 
 
 def test_read_budget():
-    assert len(reading.BASELINE) == 63
+    assert len(reading.BASELINE) == 67
     assert over_budget() == []
 
 
@@ -154,7 +162,7 @@ def expected(actor):
 
 def test_declared_reads_match_new_reads():
     actors = [a for a in reading.NEW_READS if a != "main"]
-    assert len(actors) == 63
+    assert len(actors) == 67
     problems = {a: (sorted(declared(a) - expected(a)), sorted(expected(a) - declared(a)))
                 for a in actors if declared(a) != expected(a)}
     assert problems == {}

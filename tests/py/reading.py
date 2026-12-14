@@ -86,6 +86,7 @@ def _formats_for(reader):
 # 작성자 행위자마다 (맡은 모듈들, 「먼저 읽을 것」의 방법 문서)
 _WRITER_SPEC = {
     "requirements-writer:question": (("question",), ()),
+    "requirements-writer:generic-doc": (("generic-doc",), ()),
     "requirements-writer:req-overview": (("req-overview",), ("requirements-spec",)),
     "requirements-writer:brief": (("brief",), ("product-brief",)),
     "requirements-writer:req-detail": (("req-detail",), ("requirements-spec",)),
@@ -94,11 +95,13 @@ _WRITER_SPEC = {
     "requirements-writer:change:brief": (("change", "brief"), ()),
     "cause-writer:root-cause": (("root-cause",), ("root-cause-analysis", "build-and-test", "test-rules")),
     "cause-writer:question": (("question",), ("root-cause-analysis", "build-and-test", "test-rules")),
+    "cause-writer:generic-doc": (("generic-doc",), ()),
     "design-writer:design": (("design",), ("design-doc", "test-rules")),
     "design-writer:ui-design": (("ui-design",), ("ui-spec", "test-rules")),
     "design-writer:change:design": (("change", "design"), ("design-doc", "test-rules")),
     "design-writer:change:ui-design": (("change", "ui-design"), ("ui-spec", "test-rules")),
     "design-writer:question": (("question",), ("design-doc", "test-rules")),
+    "design-writer:generic-doc": (("generic-doc",), ()),
     "code-writer:implementation": (("implementation",), ("implementation-practice", "build-and-test", "test-rules",
                                                           "code-task", "code-judgment")),
     "code-writer:fix": (("implementation",), ("implementation-practice", "build-and-test", "test-rules", "code-task", "code-judgment")),
@@ -124,7 +127,7 @@ _READ_JUDGE_KINDS = (("question", "req-overview", "req-detail", "brief", "ui-des
                      + tuple("change:" + t for t in _CHANGE_TARGETS)
                      + ("design", "implementation", "fix", "root-cause", "flow-verify", "full-verify", "reverify",
                         "merge", "wrap-up", "deploy-plan", "deploy-exec",
-                        "infra-design", "probe", "fe-implementation", "be-implementation"))
+                        "infra-design", "probe", "fe-implementation", "be-implementation", "generic-doc"))
 # 실행 판정자가 판정하는 kind
 _RUN_JUDGE_KINDS = ("implementation", "fix", "root-cause", "merge", "wrap-up", "deploy-exec",
                     "fe-implementation", "be-implementation", "flow-verify")
@@ -187,6 +190,7 @@ NEW_READS["main"] = frozenset((ENTRY, "references/main/*.md", CONTRACT, FORMATS,
 
 BASELINE = {
     "requirements-writer:question": 43145,
+    "requirements-writer:generic-doc": 43501,
     "requirements-writer:req-overview": 46962,
     "requirements-writer:brief": 51370,
     "requirements-writer:req-detail": 48464,
@@ -195,11 +199,13 @@ BASELINE = {
     "requirements-writer:change:brief": 53742,
     "cause-writer:root-cause": 58035,
     "cause-writer:question": 56613,
+    "cause-writer:generic-doc": 42921,
     "design-writer:design": 72287,
     "design-writer:ui-design": 67294,
     "design-writer:change:design": 77430,
     "design-writer:change:ui-design": 72437,
     "design-writer:question": 52054,
+    "design-writer:generic-doc": 43985,
     "code-writer:implementation": 68393,
     "code-writer:fix": 68393,
     "code-writer:fe-implementation": 77199,
@@ -215,6 +221,7 @@ BASELINE = {
     "infra-writer:probe": 47905,
     "infra-writer:change:infra-design": 50400,
     "read-judge:question": 50772,
+    "read-judge:generic-doc": 51128,
     "read-judge:req-overview": 52301,
     "read-judge:req-detail": 53803,
     "read-judge:brief": 56226,

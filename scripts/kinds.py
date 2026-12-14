@@ -59,7 +59,7 @@ KINDS = {
     "question": Kind(
         "질문", "question.md", ("requirements-writer", "cause-writer", "design-writer"), "always", "never",
         "all_cells", None, False, False, False, True, False, False, False, "Q",
-        ("req-overview", "root-cause", "design", "generic-doc"), ()),
+        ("req-overview", "root-cause", "design", "generic-doc"), ("one_main_child",)),
     "brief": Kind(
         "기획", "brief.md", ("requirements-writer",), "always", "never",
         "none", None, False, False, False, True, False, False, False, "B",
@@ -405,6 +405,8 @@ CODE_WRITER_KINDS = kinds_where(writers=lambda w: "code-writer" in w, writes_cod
 REPRO_PATCH_KINDS = kinds_where(engine_hooks=lambda h: "repro_patch" in h)
 # 완료 기준을 kind 정의가 아니라 행의 「판정 기준」이 정하는 kind. 그 행을 낸 task의 승인 화면에 기준을 싣는다(screen.py)
 ROW_CRITERIA_KINDS = kinds_where(engine_hooks=lambda h: "row_criteria" in h)
+# 바로 도는 자식(본 task)을 하나만 내는 kind. 시작 task가 둘인 실행은 마무리·전체 검증의 주인이 갈린다(spawn_children.py)
+ONE_MAIN_CHILD_KINDS = kinds_where(engine_hooks=lambda h: "one_main_child" in h)
 
 SCRIPT_KEYS = frozenset(k for k, fill, _ in TASK_KEYS if fill in ("script", "engine"))
 ENGINE_KEYS = frozenset(_ENGINE)
