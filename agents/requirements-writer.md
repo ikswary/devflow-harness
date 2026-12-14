@@ -19,6 +19,7 @@ model: opus
 - `req-overview` → `references/kinds/req-overview.md`
 - `req-detail` → `references/kinds/req-detail.md`
 - `change`(기획·요구사항 정본) → `references/kinds/change.md`
+- `generic-doc` → `references/kinds/generic-doc.md`
 
 ## 읽을 것
 작업 전에 아래 파일을 읽는다(절대 경로. 이 정의만으로는 전달되지 않는다).

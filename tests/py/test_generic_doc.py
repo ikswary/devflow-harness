@@ -55,10 +55,49 @@ def test_parent_screen_is_unchanged_without_a_generic_row(run_dir):
 
 
 def test_generic_row_spawns_with_its_criteria(run_dir):
-    run_dir.task("T001", "질문", kind="question", block="질문", status="완료", approved="2026-12-14 10:00:00", **V130)
+    run_dir.task("T001", "질문", kind="question", block="질문", status="완료", approved="2026-12-14 10:00:00", approval_mode="승인", **V130)
     run_dir.result("T001", result() + ROW)
     p = run_script("spawn_children", run_dir.path, "T001")
     assert p.returncode == 0, p.output
     child = run_dir.tasks()["T002"]
     assert child["kind"] == "generic-doc" and child["parent"] == "T001"
     assert "잰 시간과 잰 명령" in child["_sections"]["판정 기준"]
+
+
+def test_generic_task_is_not_made_directly(run_dir, tmp_path):
+    # 직접 만들면 사용자가 판정 기준을 보지 않은 채 돈다
+    body = tmp_path / "body.md"
+    body.write_text("## 범위\n조사\n\n## 판정 기준\n1. 근거가 있다\n", encoding="utf-8")
+    p = run_script("task_set", run_dir.path, "new", "--kind", "generic-doc", "--title", "조사", "--body-from", str(body))
+    assert p.returncode == 3 and "spawn_children.py" in p.output, p.output
+    assert run_dir.tasks() == {}
+
+
+def test_generic_row_waits_for_the_approval_of_the_task_that_wrote_it(run_dir):
+    for status, extra in (("자체검증", {}), ("승인대기", {}), ("완료", {"approval_mode": "알림"})):
+        run_dir.task("T001", "질문", kind="question", block="질문", status=status, **extra, **V130)
+        run_dir.result("T001", result() + ROW)
+        p = run_script("spawn_children", run_dir.path, "T001")
+        assert p.returncode == 3 and "판정 기준을 사용자가 받아들인 뒤" in p.output, (status, p.output)
+        assert list(run_dir.tasks()) == ["T001"]
+
+
+def test_empty_row_criteria_are_shown_as_missing(run_dir):
+    run_dir.task("T001", "질문", kind="question", block="질문", status="자체검증", **V130)
+    run_dir.result("T001", result() + ROW.split("#### 판정 기준")[0] + "#### 판정 기준\n\n")
+    judged(run_dir)
+    decide = screen.build(str(run_dir.path), "T001")["screen"]["정해 주실 것"]
+    assert "기준이 적히지 않았습니다" in decide and "이 기준으로 진행할지" not in decide, decide
+
+
+def test_writer_agents_point_to_the_generic_module():
+    from conftest import ROOT
+    for role in kinds.KINDS["generic-doc"].writers:
+        text = (ROOT / "agents" / (role + ".md")).read_text(encoding="utf-8")
+        assert "- `generic-doc` → `references/kinds/generic-doc.md`" in text, role
+
+
+def test_run_end_does_not_wait_for_a_wrap_up_that_a_report_only_run_never_makes():
+    from conftest import ROOT
+    text = (ROOT / "references" / "main" / "run-end.md").read_text(encoding="utf-8")
+    assert "코드·정본을 고치지 않는 task만 돈 실행" in text

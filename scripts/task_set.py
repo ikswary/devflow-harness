@@ -1697,7 +1697,17 @@ def cmd_new(run_dir, args, kv):
     if kind and kind not in kinds.KINDS:
         print("모르는 kind: " + kind)
         return 3
+    if kind in kinds.ROW_CRITERIA_KINDS:
+        # 완료 기준이 행의 「판정 기준」뿐인 kind: 그 행을 낸 task의 승인 화면이 기준을 실어 사용자가 본 뒤에만 생긴다
+        print("거부: {}는 new로 만들지 않는다 — 그 행을 낸 task가 승인된 뒤 spawn_children.py로만 만든다(사용자가 판정 기준을 보고 받아들여야 한다)".format(kind))
+        return 3
     tasks = devflow_lib.load_tasks(run_dir)
+    above = tasks.get(opt("--parent"))
+    if above and above.get("kind") in kinds.ONE_MAIN_CHILD_KINDS and kind in kinds.KINDS[above["kind"]].children:
+        have = spawn_children.main_children(tasks, above)
+        if have:
+            print("거부: " + spawn_children.ONE_MAIN_CHILD.format(1 + len(have), ", ".join([title] + ["이미 만든 " + i for i in have])))
+            return 3
     body = place_body[0] if place_key else devflow_lib.sections(devflow_lib.read_text(body_from), level=2)
     if not body.get("범위") or not body.get("판정 기준"):
         print("--body-from 파일에 「범위」와 「판정 기준」 절이 있어야 함")

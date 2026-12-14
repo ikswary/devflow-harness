@@ -404,7 +404,9 @@ def boundary(run_dir, b, extra=None):
         out += ["남긴 것"] + [" - " + _short(summary(x) + _property(x)) for x in kept]
     if b["kids"]:
         names = [_short(k[2:].split(" [")[0], 24) for k in b["kids"][:3]]
-        out.append("다음  {}개 일을 만듭니다: {}{}".format(len(b["kids"]), ", ".join(names), " 외" if len(b["kids"]) > 3 else ""))
+        some = any(re.search(r"\] \(안 [^)]+\)", k) for k in b["kids"])   # `- option:` 행은 고른 안만 만든다(screen.children_lines의 꼴)
+        out.append(("다음  고르신 안의 일만 만듭니다(후보 {}개): {}{}" if some else "다음  {}개 일을 만듭니다: {}{}").format(
+            len(b["kids"]), ", ".join(names), " 외" if len(b["kids"]) > 3 else ""))
     table, raw = commands(run_dir, b)
     if table:
         out += [""] + table

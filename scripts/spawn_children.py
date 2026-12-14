@@ -34,8 +34,11 @@
 - 수정 세대: 부모가 재검증이면 수정 행의 `fix_generation`은 그 재검증이 의존하는 수정의 최대 세대 + 1(흐름별·전체 검증은 0).
   run.md 「이번 실행의 값」 수정 세대 상한 이상이면 만들지 않고 종료 코드 3. --over-cap이면 만들고, --over-cap 백로그면
   수정·재검증 행을 `백로그`로 만든다. 상한에 닿지 않았는데 --over-cap을 주면 종료 코드 3.
-- 본 task 하나(등록표 `ONE_MAIN_CHILD_KINDS`의 부모, 지금은 질문 task): 바로 도는 행(백로그·고르지 않은 안 밖)이 둘 이상이면
-  거부(종료 코드 3). 시작 task가 다른 부분은 `- option:`으로 묶어 한 부분만 만들고 나머지는 --backlog-option으로 백로그에 둔다.
+- 본 task 하나(등록표 `ONE_MAIN_CHILD_KINDS`의 부모, 지금은 질문 task): 바로 도는 행(백로그·고르지 않은 안 밖)과 그 부모가
+  이미 낸 본 task(보류·백로그로 닫힌 것 밖)를 더해 둘 이상이면 거부(종료 코드 3). 안을 바꿔 다시 불러도 같다. 시작 task가 다른
+  부분은 `- option:`으로 묶어 한 부분만 만들고 나머지는 --backlog-option으로 백로그에 둔다.
+- 행 기준 kind(등록표 `ROW_CRITERIA_KINDS`)의 행: 부모가 승인(`approval_mode: 승인`)으로 `완료`된 뒤에만 만든다. 그 승인 화면이
+  행의 「판정 기준」을 실어 사용자가 보고 답했다(screen.py). 그 앞이면 거부(종료 코드 3).
 - `kind: change` 행의 「건드릴 파일」에 정본(spec\\·ui\\·design\\, 고친 판 revised\\) 밖 경로가 있으면 거부(코드를 고치는 변경은 fix).
 
 종료 코드: 0 / 2 사용법(같은 옵션을 두 번 주면 2. 값은 쉼표로) / 3 거부(머리 파일을 만들지 않음)
@@ -50,8 +53,18 @@ import kinds
 import slots
 
 OPTION_RE = re.compile(r"^[^/\s,]+/[^/\s,]+$")
-ONE_MAIN_CHILD = ("본 task는 하나: 바로 도는 행이 {}개({}) — 시작 task가 다른 부분을 한 실행에 섞지 않는다(마무리·전체 검증의 주인이 갈린다). "
-                  "행에 `- option:`을 달고 이번 실행의 한 부분만 --option으로, 뒤로 미루는 부분은 --backlog-option으로 넘긴다")
+ONE_MAIN_CHILD = ("본 task는 하나: 바로 도는 본 task가 {}개({}) — 시작 task가 다른 부분을 한 실행에 섞지 않는다(마무리·전체 검증의 주인이 갈린다). "
+                  "행에 `- option:`을 달고 이번 실행의 한 부분만 --option으로, 뒤로 미루는 부분은 --backlog-option으로 넘긴다. "
+                  "이미 만든 본 task를 바꾸려면 그 task를 `보류`로 닫은 뒤 만든다")
+ROW_CRITERIA_UNAPPROVED = "{}: 이 행은 판정 기준을 사용자가 받아들인 뒤에만 만든다 — 부모 {}가 승인으로 `완료`되어야 한다(지금 {}{})"
+
+
+def main_children(tasks, parent):
+    """부모가 이미 낸 본 task의 id: 등록표 `children` kind의 자식 가운데 돌지 않고 닫힌 것(보류·백로그) 밖.
+    끝난(`완료`) 본 task도 센다(그 실행의 시작 task였다)."""
+    own = kinds.KINDS[parent["kind"]].children if parent.get("kind") in kinds.KINDS else ()
+    return sorted(o["id"] for o in tasks.values() if o.get("parent") == parent.get("id") and o.get("kind") in own
+                  and o.get("status") not in devflow_lib.HELD_STATUSES)
 
 
 def parse_children(result_text):
@@ -383,8 +396,15 @@ def main(argv):
     def idle(c):   # 바로 돌지 않는 행: [백로그]·옛 [안 …] 행과 --backlog-option으로 백로그에 둘 행
         return parked(c) or c["title"] in shelved
     live = [c["title"] for c in rows if not idle(c)]
-    if parent.get("kind") in kinds.ONE_MAIN_CHILD_KINDS and len(live) > 1:
-        problems.append(ONE_MAIN_CHILD.format(len(live), ", ".join(live)))
+    if parent.get("kind") in kinds.ONE_MAIN_CHILD_KINDS:
+        have = ["이미 만든 " + i for i in main_children(tasks, parent)] if live else []
+        if len(live) + len(have) > 1:
+            problems.append(ONE_MAIN_CHILD.format(len(live) + len(have), ", ".join(live + have)))
+    approved = parent.get("status") == kinds.DONE and str(parent.get("approval_mode", "")).strip() == "승인"
+    for c in rows:
+        if c["meta"].get("kind") in kinds.ROW_CRITERIA_KINDS and not approved:
+            mode = str(parent.get("approval_mode", "")).strip()
+            problems.append(ROW_CRITERIA_UNAPPROVED.format(c["title"], parent_id, parent.get("status", ""), ", " + mode if mode else ""))
     if replace and parent.get("kind") != "change":
         problems.append("--replace는 변경 task의 자식 목록에만({}는 {})".format(parent_id, parent.get("kind")))
     pairs = pair_rows(tasks, parent_id, rows, problems) if replace else {}

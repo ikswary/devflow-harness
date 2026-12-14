@@ -770,6 +770,7 @@ def committed_lines(tasks, t):
 
 
 ROW_CRITERIA_ITEM = "- [기본형 판정 기준] {}: 정해진 완료 기준이 없는 일이라 아래 기준으로만 확인합니다. 이 기준으로 진행할지"
+ROW_CRITERIA_EMPTY = "- [기본형 판정 기준] {}: 기준이 적히지 않았습니다. 이대로는 이 일을 만들 수 없어 기준을 다시 쓰게 해야 합니다"
 
 
 def row_criteria_items(result_text):
@@ -780,7 +781,7 @@ def row_criteria_items(result_text):
     for c in spawn_children.parse_children(result_text)[1]:
         if c["meta"].get("kind") in kinds.ROW_CRITERIA_KINDS:
             lines = [l.strip() for l in c["body"].get("판정 기준", "").splitlines() if l.strip()]
-            out.append("\n".join([ROW_CRITERIA_ITEM.format(c["title"])] + ["  " + l for l in lines]))
+            out.append("\n".join([(ROW_CRITERIA_ITEM if lines else ROW_CRITERIA_EMPTY).format(c["title"])] + ["  " + l for l in lines]))
     return out
 
 

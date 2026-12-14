@@ -16,6 +16,7 @@ model: opus
 머리 파일이 정한 task 하나를 한다.
 - `question`(버그로 시작하는 실행) → `references/kinds/question.md`
 - `root-cause` → `references/kinds/root-cause.md`
+- `generic-doc` → `references/kinds/generic-doc.md`
 
 ## 읽을 것
 작업 전에 아래 파일을 읽는다(절대 경로).

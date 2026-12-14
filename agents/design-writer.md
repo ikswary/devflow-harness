@@ -18,6 +18,7 @@ model: opus
 - `ui-design` → `references/kinds/ui-design.md`
 - `design` → `references/kinds/design.md`
 - `change`(화면·설계 정본) → `references/kinds/change.md`
+- `generic-doc` → `references/kinds/generic-doc.md`
 
 ## 읽을 것
 작업 전에 아래 파일을 읽는다(절대 경로).
