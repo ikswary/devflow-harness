@@ -806,18 +806,25 @@ def branch_question(t, screen, result_text):
 
 def shown_answer(t, head, allowed=None):
     """남긴 화면(screen-shown.md)에서 글이 head로 시작하는 질문 하나에 사람이 답한 값. 승인 기록의 원문을 그 화면으로 다시 푼다
-    (--answer와 같은 풀이. 가장 늦은 답이 이긴다). allowed가 없으면 그 질문 첫 줄의 선택지 글자만 받는다.
+    (--answer와 같은 풀이. 가장 늦은 답이 이긴다). 지점이 `승인`인 사람의 답만 읽고, 다시 물은 task는 그 뒤의 답만 읽는다.
+    allowed가 없으면 그 질문 첫 줄의 선택지 글자만 받는다.
     (값, "") 또는 (None, 읽지 못한 까닭)."""
     path = os.path.join(t["_dir"], "screen-shown.md")
     if not os.path.isfile(path):
         return None, "남긴 화면(screen-shown.md)이 없음"
     shown = devflow_lib.read_text(path)
     found = [(n, body.split("\n")[0]) for n, body in shown_items(shown).items() if body.startswith(head)]
+    exact = [f for f in found if f[1].strip() == head.strip()]
+    found = exact if len(exact) == 1 else found
     if len(found) != 1:
         return None, "남긴 화면에 `{}` 질문이 {}개".format(head, len(found))
     number, first = found[0]
     values = set(allowed or CHOICE_LETTER.findall(first))
+    asked = str(t.get("approval_requested", "") or "").strip()   # 마지막으로 `승인대기`가 된 때. 그 앞의 답은 옛 화면의 답이다
     for line in reversed(devflow_lib.record_lines(t)):
+        fields = devflow_lib.record_fields(line)
+        if len(fields) < 2 or fields[1] != "승인" or delegation.is_delegated_line(line) or (asked and fields[0] < asked):
+            continue
         quoted = re.search(r'"([^"]+)"', line)
         for got in (resolve_answer(shown, t["id"], quoted.group(1)) or []) if quoted else []:
             hit = re.match(r"^항목 ([\d, ]+): \(?([가-힣]+)\)?(?= \||$)", got)
@@ -833,7 +840,7 @@ def branch_answer(t):
 
 def row_criteria_answer(t, title):
     """행 기준 kind의 행 `title`의 판정 기준 질문에 사람이 한 답(예·아니오). (값, "") 또는 (None, 까닭)."""
-    return shown_answer(t, ROW_CRITERIA_ITEM[2:].format(title).split(":")[0] + ":", ("예", "아니오"))
+    return shown_answer(t, ROW_CRITERIA_ITEM[2:].format(title), ("예", "아니오"))
 
 
 def build(run_dir, tid, tasks=None):

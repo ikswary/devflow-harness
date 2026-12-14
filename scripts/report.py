@@ -406,8 +406,7 @@ def boundary(run_dir, b, extra=None):
         out += ["남긴 것"] + [" - " + _short(summary(x) + _property(x)) for x in kept]
     if b["kids"]:
         names = [_short(k[2:].split(" [")[0], 24) for k in b["kids"][:3]]
-        some = any(re.search(r"\] \(안 [^)]+\)", k) for k in b["kids"])   # `- option:` 행은 고른 안만 만든다(screen.children_lines의 꼴)
-        out.append(("다음  고르신 안의 일만 만듭니다(후보 {}개): {}{}" if some else "다음  {}개 일을 만듭니다: {}{}").format(
+        out.append(chosen_only(b["kids"]) or "다음  {}개 일을 만듭니다: {}{}".format(
             len(b["kids"]), ", ".join(names), " 외" if len(b["kids"]) > 3 else ""))
     table, raw = commands(run_dir, b)
     if table:
@@ -520,6 +519,24 @@ def parts(lines):
     return found + [(kind, "\n".join(text)) for kind, text in out]
 
 
+def chosen_only(kids):
+    """`- option:` 행이 있는 자식 목록의 "다음" 줄: 안마다 생기는 일을 행에서 읽어 보인다(고르지 않은 안의 행은 생기지 않는다).
+    작성자의 질문 글이 행과 어긋나도 사람이 글자와 일의 짝을 본다. 선택지 행이 없으면 빈 글(screen.children_lines의 줄 꼴을 읽는다)."""
+    by, always = {}, 0
+    for k in kids:
+        m = re.match(r"^- (.*) \[[^\]]*\] \(안 ([^)]+)\)", k)
+        if not m:
+            always += 1
+            continue
+        for o in [x.strip() for x in m.group(2).split(",") if x.strip()]:
+            by.setdefault(o, []).append(_short(m.group(1), 24))
+    if not by:
+        return ""
+    one = len({o.split("/", 1)[0] for o in by}) == 1   # 묶음이 하나면 글자만
+    parts = ["{} {}".format("({})".format(o.split("/", 1)[-1]) if one else o + ":", ", ".join(by[o])) for o in sorted(by)]
+    return "다음  고르신 안의 일만 만듭니다: " + " / ".join(parts) + (" · 늘 만드는 일 {}개".format(always) if always else "")
+
+
 def warnings(lines):
     """사람에게 가는 줄의 사람의 말 검사(plain_text, U7: 경고만). 메인이 작성자에게 한 번 고치게 한다. 부분마다 잰다."""
     found = []
@@ -534,4 +551,6 @@ def warnings(lines):
     if any(BRANCH_FALLBACK in line for line in lines):
         out.append("! 갈림길 질문 없음: 선택지 행(`- option:`)을 냈는데 「정해 주실 것」에 `[갈림길]` 항목이 없다 — 작성자에게 맨 앞에 "
                    "쓰게 한다(읽고 안 사실, 첫 줄에 선택지 `(가)`·`(나)`와 달라지는 것. 「승인 화면」 고침 한 번에 함께)")
+    if any(re.match(r"^- \[\d+\] " + re.escape(BRANCH_LABEL), line) and not re.search(r"\([가-힣]\)", line) for line in lines):
+        out.append("! 갈림길 질문의 첫 줄에 선택지 `(가)`·`(나)`가 없다: 답 글자를 읽지 못해 자식을 만들 수 없다 — 작성자에게 첫 줄에 쓰게 한다")
     return out + (["! 사람의 말(작성자 글이면 한 번 고치게 하고, 스크립트가 만든 줄이면 그대로 둔다): " + " / ".join(found)] if found else [])

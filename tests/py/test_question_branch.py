@@ -218,7 +218,8 @@ def test_screen_says_only_the_chosen_rows_are_made(run_dir):
     judged(run_dir)
     out = run_script("screen", run_dir.path, "T001").output
     assert "다음  2개 일을 만듭니다" not in out, out
-    assert "다음  고르신 안의 일만 만듭니다(후보 2개)" in out, out
+    # 글자마다 무엇이 생기는지를 스크립트가 행에서 읽어 보인다(작성자의 질문 글이 행과 어긋나도 사람이 본다)
+    assert "다음  고르신 안의 일만 만듭니다: (가) 원인 분석 — 열이 안 나옴 / (나) 요구사항 개요 — 결제 수단 열" in out, out
 
 
 def test_other_parents_may_still_have_several_children(run_dir):
@@ -251,3 +252,42 @@ def test_a_row_added_later_still_waits_for_the_code_row_before_it(run_dir):
     p = run_script("spawn_children", run_dir.path, "T001")
     assert p.returncode == 0, p.output
     assert run_dir.tasks()["T004"]["depends_on"] == ["T003"], run_dir.tasks()["T004"]["depends_on"]
+
+
+def test_delegation_never_closes_a_branch(run_dir):
+    import test_delegation as td
+    td.make(run_dir, tid="T001", kind="question", values="L1~L3",
+            cells={"decide": "- [갈림길] 없던 동작이라 새 기능입니다. (가) 버그로 그대로 / (나) 새 기능으로. 추천: (나) [성질: 없음]"})
+    g = td.gate(run_dir, "T001")
+    assert g["closable"] is False and "사람이 고르는 질문" in g["why"], g
+
+
+def test_a_branch_item_without_choice_letters_is_flagged(run_dir):
+    run_dir.task("T001", "질문", kind="question", block="질문", status="자체검증", **V130)
+    run_dir.result("T001", result(decide="- [갈림길] 없던 동작이라 새 기능입니다\n  (가) 버그로 그대로 / (나) 새 기능으로") + "\n## 자식 목록\n" + row(*BUG) + row(*FEATURE))
+    judged(run_dir)
+    out = run_script("screen", run_dir.path, "T001").output
+    assert "! 갈림길 질문의 첫 줄에 선택지" in out, out
+
+
+def test_an_answer_given_before_the_task_was_asked_again_does_not_count(run_dir):
+    import time
+    question(run_dir, row(*BUG), row(*FEATURE), answer=None, decide=TYPE)
+    run_dir.task("T001", "질문", kind="question", block="질문", status="승인대기", **V130)
+    run_dir.result("T001", result(decide=TYPE) + "\n## 자식 목록\n" + row(*BUG) + row(*FEATURE))
+    judged(run_dir)
+    assert run_script("screen", run_dir.path, "T001", "--save").returncode == 0
+    assert run_script("task_set", run_dir.path, "T001", "--status", "진행", "--record", "승인|승인|1나, 진행").returncode == 0   # 답을 받고 다시 작업
+    assert run_script("task_set", run_dir.path, "T001", "--status", "자체검증").returncode == 0
+    judged(run_dir)
+    time.sleep(1.1)
+    assert run_script("task_set", run_dir.path, "T001", "--status", "승인대기").returncode == 0   # 다시 물음
+    assert run_script("screen", run_dir.path, "T001", "--save").returncode == 0
+    assert run_script("task_set", run_dir.path, "T001", "--status", "완료", "--record", "승인|승인|좋습니다").returncode == 0
+    p = run_script("spawn_children", run_dir.path, "T001", "--option", "시작/나")
+    assert p.returncode == 3 and "승인 원문" in p.output, p.output
+
+
+def test_the_one_main_child_message_names_the_backlog_row_not_the_refused_option():
+    import spawn_children
+    assert "--backlog-option" not in spawn_children.ONE_MAIN_CHILD and "[백로그]" in spawn_children.ONE_MAIN_CHILD

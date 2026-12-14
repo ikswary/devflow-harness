@@ -36,7 +36,7 @@
   수정·재검증 행을 `백로그`로 만든다. 상한에 닿지 않았는데 --over-cap을 주면 종료 코드 3.
 - 본 task 하나(등록표 `ONE_MAIN_CHILD_KINDS`의 부모, 지금은 질문 task): 바로 도는 행(백로그·고르지 않은 안 밖)과 그 부모가
   이미 낸 본 task(보류·백로그로 닫힌 것 밖)를 더해 둘 이상이면 거부(종료 코드 3). 안을 바꿔 다시 불러도 같다. 시작 task가 다른
-  부분은 `- option:`으로 묶어 한 부분만 만들고 나머지는 --backlog-option으로 백로그에 둔다.
+  부분은 `- option:`으로 묶어 한 부분만 만들고 나머지는 그 안의 `[백로그]` 행으로 둔다.
 - 갈림길(본 task 하나인 부모가 낸 `- option:` 행): 묶음은 하나만, --backlog-option은 받지 않는다(미룰 부분은 `[백로그]` 행).
   --option은 사람이 고른 안이어야 한다: 남긴 화면(screen-shown.md)의 `[갈림길]` 질문에 승인 기록 원문이 답한 글자가 안이고,
   그 글자의 행이 없으면 `묶음/없음`이다. 다르거나 원문에서 읽지 못하면 거부(종료 코드 3).
@@ -60,7 +60,7 @@ import slots
 from child_rows import OPTION_RE, parse_children, parked, row_options, split_list   # 행 읽기(screen.py와 함께 쓴다)
 
 ONE_MAIN_CHILD = ("본 task는 하나: 바로 도는 본 task가 {}개({}) — 시작 task가 다른 부분을 한 실행에 섞지 않는다(마무리·전체 검증의 주인이 갈린다). "
-                  "행에 `- option:`을 달고 이번 실행의 한 부분만 --option으로, 뒤로 미루는 부분은 --backlog-option으로 넘긴다. "
+                  "행에 `- option:`을 달아 이번 실행의 한 부분만 --option으로 고르고, 뒤로 미루는 부분은 그 안에 `[백로그]` 행으로 쓴다. "
                   "이미 만든 본 task를 바꾸려면 그 task를 `보류`로 닫은 뒤 만든다")
 BRANCH_ONE_GROUP = "갈림길은 한 묶음만: {} — 본 task의 선택지는 묶음 하나로 쓴다(나누는 갈림길이면 부분마다 맞는 kind로 행을 쓴다)"
 BRANCH_NO_BACKLOG = ("--backlog-option은 본 task의 선택지에 쓰지 않는다({}): 다른 안은 같은 요청을 받는 다른 길이라 백로그에 두면 일이 겹친다 — "

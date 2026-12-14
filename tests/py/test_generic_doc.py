@@ -125,3 +125,23 @@ def test_generic_row_is_not_made_without_a_recorded_answer(run_dir):
     p = run_script("spawn_children", run_dir.path, "T001")
     assert p.returncode == 3 and "받아들인 답" in p.output, p.output
     assert list(run_dir.tasks()) == ["T001"]
+
+
+def test_delegation_never_accepts_the_row_criteria_for_the_person(run_dir):
+    import test_delegation as td
+    td.make(run_dir, tid="T001", kind="question", values="L1~L3")
+    run_dir.result("T001", td.result() + ROW)
+    g = td.gate(run_dir, "T001")
+    assert g["closable"] is False and "사람이 고르는 질문" in g["why"], g
+
+
+def test_two_generic_rows_with_a_shared_title_prefix_are_told_apart(run_dir):
+    two = ROW + ROW.split("## 자식 목록\n")[1].replace("### 자식: 시험이 느린 곳 조사", "### 자식: 시험이 느린 곳 조사: 둘째")
+    run_dir.task("T001", "질문", kind="question", block="질문", status="승인대기", **V130)
+    run_dir.result("T001", result() + two)
+    judged(run_dir)
+    assert run_script("screen", run_dir.path, "T001", "--save").returncode == 0
+    assert run_script("task_set", run_dir.path, "T001", "--status", "완료", "--record", "승인|승인|1 예, 2 아니오, 진행").returncode == 0
+    t = run_dir.tasks()["T001"]
+    assert screen.row_criteria_answer(t, "시험이 느린 곳 조사")[0] == "예"
+    assert screen.row_criteria_answer(t, "시험이 느린 곳 조사: 둘째")[0] == "아니오"

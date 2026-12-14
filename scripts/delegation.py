@@ -21,6 +21,8 @@ FACT_MARK = "[사실]"
 LAST_CHECK_STAGE = "직전확인"
 FOUR_CELLS = ("정해 주실 것", "하실 일·허용 요청", "알릴 것", "확인 안 된 것")
 SCRIPT_ITEMS = ("[기록 점검]", "[판정 기준 정정]", "[기준선 질문]")   # 스크립트가 더한 질문은 사람의 일이다
+# 추천이 있어도 사람이 고르는 질문: 실행의 시작 길(갈림길)과 정해진 완료 기준이 없는 일의 기준. 그 답을 자식 만들기가 승인 원문에서 읽는다
+HUMAN_ITEMS = ("[갈림길]", "[기본형 판정 기준]")
 
 QUESTION_NUMBERS = re.compile(r"질문\s*([1-6](?:\s*[·,/]\s*[1-6])*)(?!\s*[~\d])")
 BRACKET_NUMBERS = re.compile(r"\[Q[1-6](?:\s*[·,/]\s*Q?[1-6])*\]")
@@ -541,6 +543,8 @@ def gate(run_dir, t, screen_cells, failed, levels=None, held="", unread=()):
         need.add("L1")
         if any(item[2:].lstrip().startswith(mark) for mark in SCRIPT_ITEMS):
             wait.append((_head(item), "스크립트가 더한 질문"))
+        elif any(item[2:].lstrip().startswith(mark) for mark in HUMAN_ITEMS):
+            wait.append((_head(item), "사람이 고르는 질문"))
         elif not devflow_lib.item_properties(item):
             wait.append((_head(item), "성질 표시 없음"))
         elif NO_RECOMMENDATION.search(item) or not RECOMMENDED.search(item):
