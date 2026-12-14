@@ -9,7 +9,7 @@ import screen
 from conftest import ROOT, run_script
 from test_boundary_report import V130 as OLD, judged, result
 
-V130 = {"started_version": "1.3.1", "rules": "2"}   # 본 task 하나와 갈림길은 1.3.1부터 시작한 질문 task에 건다
+V130 = {"started_version": "1.4.0", "rules": "2"}   # 본 task 하나는 1.4.0부터 시작한 질문 task에 건다
 
 
 def row(title, kind, option="", flow=""):
@@ -347,6 +347,13 @@ def test_old_style_alternative_titles_count_as_start_rows(run_dir):
 
 def test_a_question_started_before_this_rule_keeps_its_old_rule(run_dir):
     run_dir.task("T001", "질문", kind="question", block="질문", status="완료", approved="2026-12-14 10:00:00", **OLD)
+    run_dir.result("T001", result() + "\n## 자식 목록\n" + row("요구사항 개요 — 열 추가", "req-overview") + row("원인 분석 — 날짜 밀림", "root-cause", flow="dryrun"))
+    assert run_script("spawn_children", run_dir.path, "T001").returncode == 0
+
+
+def test_a_question_started_on_the_released_1_3_1_keeps_its_old_rule(run_dir):
+    # 1.3.1은 이 규칙 없이 나간 판이다. 그 판으로 시작한 실행은 중간에 규칙이 바뀌지 않는다
+    run_dir.task("T001", "질문", kind="question", block="질문", status="완료", approved="2026-12-14 10:00:00", started_version="1.3.1", rules="2")
     run_dir.result("T001", result() + "\n## 자식 목록\n" + row("요구사항 개요 — 열 추가", "req-overview") + row("원인 분석 — 날짜 밀림", "root-cause", flow="dryrun"))
     assert run_script("spawn_children", run_dir.path, "T001").returncode == 0
 

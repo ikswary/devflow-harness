@@ -112,7 +112,7 @@ def main_row_problems(children, decide_cell, count=True):
         for a in sorted(alts):
             live = plain + [c["title"] for c in children if g + "/" + a in row_options(c) and not backlog_row(c)]
             worst = live if len(live) > len(worst) else worst
-    if count and len(worst) > 1:   # count: 본 task 하나 규칙이 걸리는 task인가(1.3.1 앞에 시작한 것은 세지 않는다)
+    if count and len(worst) > 1:   # count: 본 task 하나 규칙이 걸리는 task인가(1.4.0 앞에 시작한 것은 세지 않는다)
         out.append(ONE_MAIN_ROW.format(len(worst), ", ".join(worst)))
     if not groups and re.search(r"^- \[갈림길\]", decide_cell or "", re.M):
         out.append(BRANCH_WITHOUT_OPTIONS)

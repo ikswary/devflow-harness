@@ -34,7 +34,7 @@
 - 수정 세대: 부모가 재검증이면 수정 행의 `fix_generation`은 그 재검증이 의존하는 수정의 최대 세대 + 1(흐름별·전체 검증은 0).
   run.md 「이번 실행의 값」 수정 세대 상한 이상이면 만들지 않고 종료 코드 3. --over-cap이면 만들고, --over-cap 백로그면
   수정·재검증 행을 `백로그`로 만든다. 상한에 닿지 않았는데 --over-cap을 주면 종료 코드 3.
-- 본 task 하나(등록표 `ONE_MAIN_CHILD_KINDS`의 부모, 지금은 질문 task. 1.3.1부터 시작한 부모만): 바로 도는 행(백로그·고르지 않은 안 밖)과 그 부모가
+- 본 task 하나(등록표 `ONE_MAIN_CHILD_KINDS`의 부모, 지금은 질문 task. 1.4.0부터 시작한 부모만): 바로 도는 행(백로그·고르지 않은 안 밖)과 그 부모가
   이미 낸 본 task(보류·백로그로 닫힌 것 밖)를 더해 둘 이상이면 거부(종료 코드 3). 안을 바꿔 다시 불러도 같다. 시작 task가 다른
   부분은 `- option:`으로 묶어 한 부분만 만들고 나머지는 그 안의 `[백로그]` 행으로 둔다.
 - 갈림길(본 task 하나인 부모가 낸 `- option:` 행): 묶음은 하나만, --backlog-option은 받지 않는다(미룰 부분은 `[백로그]` 행).
@@ -79,9 +79,9 @@ ROW_CRITERIA_UNANSWERED = "{}: 판정 기준을 받아들인 답(`예`)이 승�
 
 
 def one_main_parent(t):
-    """본 task를 하나만 내는 규칙이 걸리는 task인가. 1.3.1 앞에 시작한 것은 시작 때의 규칙으로 끝낸다."""
+    """본 task를 하나만 내는 규칙이 걸리는 task인가. 1.4.0 앞에 시작한 것은 시작 때의 규칙으로 끝낸다."""
     return bool(t) and t.get("kind") in kinds.ONE_MAIN_CHILD_KINDS \
-        and devflow_lib.version_at_least(t.get("started_version", ""), devflow_lib.RULES_V131)
+        and devflow_lib.version_at_least(t.get("started_version", ""), devflow_lib.RULES_V140)
 
 
 def main_child_problem(tasks, parent_id, kind, title, self_id=None, by_rows=True):
